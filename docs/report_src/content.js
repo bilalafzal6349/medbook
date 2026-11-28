@@ -22,7 +22,7 @@ module.exports = {
 
   abstract: [
     ["p", "Most small and medium private clinics in Pakistan still book appointments by telephone. Booking is limited to opening hours, lines are busy at peak times, and patients are expected to know which specialist they need. The digital platforms that exist are form-based and in English, while many patients write most naturally in Urdu script or in code-switched Roman Urdu. This project builds **MedBook**, a conversational agent that accepts free-form messages in Urdu script, Roman Urdu, English or any mix of them, understands what the patient wants, routes a described complaint to one of eight clinical departments, and books, reschedules, cancels or checks appointments against a live clinic database. A voice mode lets patients speak Urdu and hear the answer."],
-    ["p", "Because no labelled code-switched clinic corpus existed, we built one: **8,615 labelled messages** generated from 434 templates (14 intents, 9 slot types, 8 departments), split so that test templates are never seen in training, plus 145 hand-written free-form messages and **600 annotated multi-turn dialogues**. A rule audit and a 300-row hand check found and fixed three systematic labelling errors between dataset v1 and v2. A single **XLM-RoBERTa** encoder with joint intent, department and BIO slot heads reaches **0.96 intent accuracy, 1.00 department accuracy and 0.95 slot F1** on unseen templates, and **0.83 intent accuracy** on free-form text, against 0.67 for a TF-IDF and CRF baseline. A prompted Qwen2.5-7B LLM reaches only 0.74 on the same free-form set (McNemar p ≈ 0.02) and is about 400 times slower on the same CPU. A rule-based dialogue manager adds safety rules (every held-out emergency message is sent to Rescue 1122), a keyword and age backstop for routing (98.2% department accuracy on free-form messages), and slot negotiation from real free slots. In 300 simulated dialogues per setting, task success is 99.7% with free-form openers. With Whisper large-v3-turbo the system transcribes real Urdu speech at 21.4% word error rate and keeps 78.7% intent accuracy from synthetic spoken clinic messages. The deployed stack (Docker, PostgreSQL, Redis, SMS reminders, staff schedule page) served 200 simultaneous simulated patients with a 95th-percentile response time of 39 ms, no failed requests and no double bookings."],
+    ["p", "Because no labelled code-switched clinic corpus existed, we built one: **8,615 labelled messages** generated from 434 templates (14 intents, 9 slot types, 8 departments), split so that test templates are never seen in training, plus 145 hand-written free-form messages and **600 annotated multi-turn dialogues**. A rule audit and a 300-row hand check found and fixed three systematic labelling errors between dataset v1 and v2. A single **XLM-RoBERTa** encoder with joint intent, department and BIO slot heads reaches **0.96 intent accuracy, 1.00 department accuracy and 0.95 slot F1** on unseen templates, and **0.83 intent accuracy** on free-form text, against 0.67 for a TF-IDF and CRF baseline. A prompted Qwen2.5-7B LLM reaches only 0.74 on the same free-form set (McNemar p ≈ 0.02) and is about 400 times slower on the same CPU. The conversation itself is run by **Claude Haiku 5.5**, a hosted large language model used as a tool-calling agent: it receives XLM-R's analysis of each message as hints and reads and writes the clinic schedule only through eight tools. Guards in code keep it safe whatever it says: only real free slots can be booked, nothing is written without the patient's \"yes\" to a fixed summary, invented booking numbers are removed from replies, and emergency keywords return the Rescue 1122 reply before the LLM is called (every held-out emergency message is caught). A keyword and age backstop gives 98.2% department routing accuracy on free-form messages. With Whisper large-v3-turbo the system transcribes real Urdu speech at 21.4% word error rate and keeps 78.7% intent accuracy from synthetic spoken clinic messages. The deployed stack (Docker, PostgreSQL, Redis, SMS reminders, staff schedule page) served 200 simultaneous simulated patients with a 95th-percentile response time of 39 ms, no failed requests and no double bookings (measured before the LLM agent was added, so this is the server and database without the API round-trip)."],
     ["p", "**Keywords:** code-switching, Roman Urdu, task-oriented dialogue, joint intent and slot filling, XLM-RoBERTa, department routing, speech recognition, appointment scheduling."],
   ],
 
@@ -79,7 +79,7 @@ module.exports = {
       "**A labelled code-switched clinic dataset** (Chapter 4): 8,615 single-turn messages in three writing styles with intent, department and BIO slot labels, a 145-message free-form test set, and 600 multi-turn dialogues with the belief state after every user turn. The generator, label audit and splits are reproducible from a fixed seed.",
       "**A joint XLM-R model for intent, department and slots** (Sections 5.3 and 7.1) that improves free-form intent accuracy from 0.67 to 0.83 over a strong classical baseline, together with a label-quality study showing how dataset v2 fixes age-based pediatrics routing (0 of 30 to 29 of 30 rows correct).",
       "**A controlled comparison with prompted open LLMs** (Section 7.3): the fine-tuned 270M-parameter encoder beats a 7B instruction-tuned LLM on accuracy (significantly, by McNemar's test) and is about 400 times faster on the same CPU.",
-      "**A complete, safe dialogue system** (Chapter 5) that never invents a booking number or slot, handles corrections at any point, and stops for emergencies, evaluated with simulated users and targeted safety tests.",
+      "**A safe LLM booking agent** (Section 5.5): Claude Haiku 5.5 runs the conversation through tool calls, with XLM-R's output as hints, while code-level guards ensure it never books an invented slot, never writes without the patient's confirmation, never shows an invented booking number and never handles an emergency itself; evaluated with simulated users and targeted safety tests.",
       "**A voice channel for Urdu** (Sections 5.8 and 7.6) using Whisper and MMS-TTS, with transcript cleanup rules and an evaluation of five Whisper sizes on real and synthetic speech, clean and noisy.",
       "**A deployable system** (Chapter 6 and Section 7.7): Docker Compose stack with PostgreSQL, Redis, an SMS reminder worker and a staff page, load-tested to 200 concurrent simulated patients.",
     ]],
@@ -91,7 +91,7 @@ module.exports = {
     ["h1", "Literature Review"],
     ["h2", "2.1 Task-Oriented Dialogue Systems"],
     ["p", "Task-oriented dialogue systems help a user complete a specific goal, such as booking a flight or a table, through conversation. The classic architecture is a pipeline of natural language understanding (NLU), dialogue state tracking, a dialogue policy and response generation [14]. NLU maps each user turn to an *intent* (what the user wants) and *slots* (the values needed to do it); the state tracker accumulates slots across turns; the policy decides the next system action. Benchmarks such as ATIS [10], SNIPS [11] and CLINC150 [12] shaped single-turn NLU research, while the Dialog State Tracking Challenges [15] and MultiWOZ [13] did the same for multi-turn state tracking. Open-source frameworks such as Rasa [16] package this pipeline for practitioners."],
-    ["p", "End-to-end neural and LLM-based dialogue systems remove the explicit pipeline, but in domains where actions have real consequences (a booking written into a clinic's schedule) a modular design remains attractive: each component can be tested on its own, the policy can enforce hard rules (never book without explicit confirmation, never invent a slot), and failures are explainable. MedBook follows this modular design and uses learning where it helps most, in understanding noisy, code-switched input."],
+    ["p", "End-to-end neural and LLM-based dialogue systems remove the explicit pipeline, but in domains where actions have real consequences (a booking written into a clinic's schedule) a modular design remains attractive: each component can be tested on its own, the policy can enforce hard rules (never book without explicit confirmation, never invent a slot), and failures are explainable. MedBook combines the two: a fine-tuned encoder for understanding noisy, code-switched input, an LLM agent for the conversation, and the hard rules enforced in code around the LLM rather than left to its prompt."],
 
     ["h2", "2.2 Joint Intent Detection and Slot Filling"],
     ["p", "Intent detection is a sentence classification task and slot filling a sequence labelling task, usually with BIO tags [22]. Classical systems used separate models, for example a linear classifier over n-gram features for intent and a conditional random field (CRF) [21] for slots. Liu and Lane [8] showed that a single recurrent encoder trained jointly on both tasks improves each, and Goo et al. [9] added a slot gate that lets the intent inform slot decisions. With pre-trained transformers [26], Chen et al. [7] fine-tuned BERT [2] with an intent head on the first token and a slot head on every token, which became the standard strong baseline. MedBook extends this joint design with a third head for department routing, sharing one encoder for all three tasks."],
@@ -103,7 +103,7 @@ module.exports = {
     ["p", "Code-switching, the alternation between languages within a conversation or a sentence, is the norm in multilingual societies, yet most NLP resources assume a single language [19]. Benchmarks such as GLUECoS [17] and LinCE [18] show that models trained on monolingual data lose accuracy on code-switched text, and that the problem is harder when one language is written in a non-native script. Urdu adds further difficulties [20]: it is written in Perso-Arabic script with optional diacritics and letter variants, and online it is very often written in Roman script with no standard spelling (\"hai\", \"he\", \"h\"; \"bukhar\", \"bukhaar\"). The same message can therefore appear in three different surface forms (Urdu script, Roman Urdu, and Urdu script mixed with English words), and labelled data in all three for a narrow domain is scarce. These observations motivated our three-style dataset design, our spelling-noise augmentation, and our evaluation broken down by writing style."],
 
     ["h2", "2.5 Large Language Models for NLU"],
-    ["p", "Large language models can perform new tasks from instructions and a few examples in the prompt, without fine-tuning [25]. Open instruction-tuned models such as Qwen2.5 [24] are multilingual and can be run locally in 4-bit quantised form with llama.cpp [33]. This raises a practical question for a project like MedBook: is it still worth collecting data and fine-tuning a small encoder, or could a prompted LLM serve as the NLU? Section 7.3 answers this question for our task with a controlled comparison on the same messages and the same scoring."],
+    ["p", "Large language models can perform new tasks from instructions and a few examples in the prompt, without fine-tuning [25]. Open instruction-tuned models such as Qwen2.5 [24] are multilingual and can be run locally in 4-bit quantised form with llama.cpp [33]. This raises a practical question for a project like MedBook: is it still worth collecting data and fine-tuning a small encoder, or could a prompted LLM serve as the NLU? Section 7.3 answers this question for our task with a controlled comparison on the same messages and the same scoring. LLMs can also act on external systems through *tool use*: the application describes functions with JSON schemas, the model asks for a function to be called, and the application runs it and returns the result [34]. This lets an LLM hold a flexible conversation while the application keeps full control over what each action is allowed to do, which is how MedBook uses Claude Haiku 5.5 (Section 5.5)."],
 
     ["h2", "2.6 Speech Recognition and Synthesis for Urdu"],
     ["p", "Whisper [3] is an encoder-decoder speech recogniser trained on 680,000 hours of weakly supervised multilingual audio, available in sizes from tiny (39M parameters) to large. It supports Urdu, but its accuracy on lower-resource languages is far below English, and when the language is not fixed it often writes spoken Urdu in Hindi (Devanagari) script, which a text NLU trained on Urdu cannot read. The FLEURS benchmark [5] provides read speech in 102 languages, including Urdu, and is the standard way to measure word error rate. For the reverse direction, Meta's Massively Multilingual Speech project (MMS) [4] released VITS-based text-to-speech voices for more than 1,100 languages, including Urdu in Perso-Arabic script, which can run offline on a CPU."],
@@ -124,11 +124,11 @@ module.exports = {
         ["FR1", "Accept free-form code-switched Urdu-English text via a web widget and WhatsApp", "Next.js web chat; the reply follows the user's script. WhatsApp not built (Section 8.3)"],
         ["FR2", "Classify intent and extract symptom, department, doctor, date, time, patient name", "XLM-R joint model: 14 intents, 9 slot types (adds age, phone and booking number)"],
         ["FR3", "Recommend a department with confidence and a GP fallback", "Department head + keyword and age backstop; below 0.40 confidence the bot routes to GP and says why"],
-        ["FR4", "Multi-turn state with slot filling, confirmation and corrections", "Rule-based dialogue manager with a belief state; any slot can be corrected until the final \"yes\""],
-        ["FR5", "Negotiate alternative slots", "Offers come only from free slots in the database, nearest first"],
+        ["FR4", "Multi-turn state with slot filling, confirmation and corrections", "Claude Haiku 5.5 agent with per-session history; any detail can be changed until the final \"yes\", which is checked in code"],
+        ["FR5", "Negotiate alternative slots", "The search_slots tool returns only free slots from the database, nearest first, with notes such as \"doctor not on duty that day\""],
         ["FR6", "Create, reschedule, cancel and check appointments in a live database", "SQLite (demo) or PostgreSQL (deployment) with transactional booking"],
         ["FR7", "Automated reminders", "Reminder worker: SMS the day before and on the day, in the patient's script"],
-        ["FR8", "Detect emergencies and redirect to emergency services", "Keyword rules plus the model's emergency intent; the user is told to call Rescue 1122"],
+        ["FR8", "Detect emergencies and redirect to emergency services", "Keyword rules stop the turn before the LLM is called; XLM-R's emergency intent puts the Rescue 1122 advice in front of the reply"],
         ["FR9 (added)", "Speech input and spoken replies", "Whisper large-v3-turbo with Urdu prompt and cleanup; MMS-TTS Urdu voice"],
         ["FR10 (added)", "Staff view of the schedule", "/admin page with every doctor's slots, cancel button and reminder log"],
       ],
@@ -139,12 +139,12 @@ module.exports = {
       header: ["Quality", "Requirement", "Verification"],
       rows: [
         ["Reliability", "Zero double bookings under concurrent access, through transactional row-level locking", "30-thread race test on SQLite and PostgreSQL; 1,080 load-test bookings with 0 slots held twice (Section 7.7)"],
-        ["Performance", "Acceptable conversational latency", "p95 of 39 ms at 200 concurrent patients (baseline NLU); XLM-R 28 ms per message on CPU"],
+        ["Performance", "Acceptable conversational latency", "p95 of 39 ms at 200 concurrent patients for the server (baseline NLU, before the LLM agent); XLM-R 28 ms per message on CPU; the Claude API adds [[median seconds per turn]] (Section 7.4)"],
         ["Usability", "No medical or technical knowledge needed", "Free-form input in any script; routing from symptoms; replies in the user's script"],
         ["Scalability", "Many concurrent conversations", "Sessions in Redis, so several workers can share them; load test in Section 7.7"],
         ["Privacy", "Anonymised data and secure handling of patient information", "Synthetic training data with fake names and numbers; staff routes behind a token; phone numbers masked on public routes"],
         ["Transparency", "Disclose low-confidence routing", "Below 0.40 department confidence the bot routes to a GP and says it is unsure; the demo panel shows every decision"],
-        ["Safety (added)", "Never invent bookings; never give medical advice", "Booking numbers come only from database inserts; out-of-scope intent declines advice; tested in the dialogue tests"],
+        ["Safety (added)", "Never invent bookings; never give medical advice", "Booking numbers come only from database inserts and unknown MB numbers are removed from LLM replies; the system prompt forbids diagnosis and medicine advice; tested with a scripted LLM"],
       ],
     }],
 
@@ -154,10 +154,10 @@ module.exports = {
       "**Schema and data.** Define intents, slots and departments once in `data_gen/schema.py`, then build a template-based generator and the v0 sample, the v1 dataset and, after a label audit, the v2 dataset.",
       "**Baseline.** Train a TF-IDF and logistic regression intent classifier, a separate department classifier and a CRF slot tagger, to set the bar any neural model must clear.",
       "**Joint XLM-R model.** Fine-tune one XLM-R encoder with three heads; pick the number of epochs on the validation set only.",
-      "**Dialogue manager and demo.** Build the rule-based dialogue manager, clinic database, API and web interface, and test them with unit tests and simulated users.",
+      "**Dialogue agent and demo.** Build the clinic database, API and web interface and the dialogue layer: a rule-based prototype for the mid evaluation, then the final Claude Haiku 5.5 tool-calling agent with code-level guards. Test them with unit tests (using a scripted fake LLM) and simulated users.",
       "**Error-driven fixes.** Read every free-form error, add rules where the model was weak (keyword routing backstop, age rule), and fix data bugs found on the way (v2).",
       "**Deployment.** Add PostgreSQL, Redis, Docker, reminders and the staff page; load-test the stack.",
-      "**Extensions and comparisons.** Add the voice channel and evaluate it; compare the fine-tuned model with prompted LLMs.",
+      "**Extensions and comparisons.** Add the voice channel and evaluate it; compare the fine-tuned model with prompted LLMs for NLU.",
     ]],
     ["p", "Source code was kept in Git and GitHub throughout. All training ran on a 4-core CPU (and optionally Google Colab), so every result in this report can be reproduced without special hardware."],
 
@@ -169,7 +169,7 @@ module.exports = {
       "**Model selection on validation only.** The number of epochs was chosen on the validation set; test and free-form sets were scored once at the end.",
       "**Breakdown by writing style.** Every score is also reported for Roman Urdu, Urdu script and mixed text.",
       "**Significance.** With 145 free-form messages one message is 0.7 percentage points, so we treat differences under about 3 points as noise and use McNemar's test [23] for paired comparisons of two models on the same messages.",
-      "**Task-level evaluation.** Beyond per-message scores, simulated users play whole dialogues and success is judged in the database, not in the bot's words.",
+      "**Task-level evaluation.** Beyond per-message scores, simulated users play whole dialogues with the Claude agent and success is judged in the database, not in the bot's words.",
       "**Placeholders for real data.** Real typed messages and real voice recordings from people are the fairest tests; their results go in Sections 7.8 and 7.9.",
     ]],
     ["p", "Metrics: intent accuracy and macro-averaged F1 over the 14 intents; department top-1 accuracy over messages that carry a routing label; slot entity F1 (exact span and label match, as in the CoNLL convention); and for speech, word and character error rate after normalising punctuation, diacritics, letter variants and digits."],
@@ -179,7 +179,7 @@ module.exports = {
     ["p", "No labelled dataset of code-switched clinic messages existed, and collecting and annotating thousands of real patient messages was not possible within the project's time and privacy constraints. We therefore generated a large labelled training set from templates, designed it so that the test sets measure generalisation honestly, and kept a separate set of free-form messages for testing. This chapter describes the schema, the generator, the splits, the quality checks and the label fixes that produced dataset v2, the version used for all final results."],
 
     ["h2", "4.1 Label Schema"],
-    ["p", "The schema is defined once in `data_gen/schema.py` and imported by the generator, the model and the dialogue manager, so labels cannot drift between components. It has 14 intents (Table 4.1), 9 slot types (Table 4.2) and 8 departments plus `none`. A department label is set only for messages that need routing (book_appointment, describe_symptom and doctor_availability)."],
+    ["p", "The schema is defined once in `data_gen/schema.py` and imported by the generator, the model and the backend, so labels cannot drift between components. It has 14 intents (Table 4.1), 9 slot types (Table 4.2) and 8 departments plus `none`. A department label is set only for messages that need routing (book_appointment, describe_symptom and doctor_availability)."],
     ["table", {
       caption: "Intents, their meaning and their counts in dataset v2 (train / validation / test / free-form)", widths: [1.6, 3.2, 1.6],
       header: ["Intent", "Meaning", "Train / val / test / free-form"],
@@ -262,11 +262,11 @@ module.exports = {
     // =====================================================================================================
     ["h1", "System Design"],
     ["h2", "5.1 Architecture"],
-    ["p", "MedBook is a modular pipeline (Figure 5.1). The browser talks only to the Next.js frontend, which forwards `/api/*` calls to a FastAPI backend. For each message the backend optionally transcribes speech, runs the NLU model, applies a rule layer, and passes the result to the dialogue manager, which reads and writes the clinic database. Conversation state lives in Redis (or in memory for the laptop demo), and a separate worker sends reminders."],
+    ["p", "MedBook is a modular pipeline (Figure 5.1). The browser talks only to the Next.js frontend, which forwards `/api/*` calls to a FastAPI backend. For each message the backend optionally transcribes speech, runs the NLU model, applies a safety and rule layer, and passes the message with the NLU output to the dialogue agent, Claude Haiku 5.5, which reads and writes the clinic database only through tools. Conversation state lives in Redis (or in memory for the laptop demo), and a separate worker sends reminders."],
     ["fig", { file: F + "fig_architecture.png", caption: "System architecture of the deployed MedBook stack", width: 6.2 }],
 
     ["h2", "5.2 Processing a Message"],
-    ["p", "Figure 5.2 shows what happens to one user message. Normalisation converts Urdu digits and recognises dates and times; the NLU produces an intent, a department and slots with confidences; the rule layer can override or add to these; the dialogue manager updates its belief state, decides what is still missing, consults the database, and replies in the user's script. An emergency at any point stops the task."],
+    ["p", "Figure 5.2 shows what happens to one user message. Normalisation converts Urdu digits and recognises dates and times; the NLU produces an intent, a department and slots with confidences; the rule layer can override or add to these, and an emergency keyword stops the turn here with a fixed Rescue 1122 reply. Otherwise Claude receives the message and the NLU output, asks for whatever is still missing or calls tools to read the database, and proposes a booking, cancellation or change. The code shows the patient a fixed summary, writes only after the patient's next message is a \"yes\", and checks the final reply before it is sent in the user's script."],
     ["fig", { file: F + "fig_dialogue_flow.png", caption: "Processing of one user message", width: 6.2 }],
 
     ["h2", "5.3 NLU: Joint XLM-R Model"],
@@ -287,36 +287,48 @@ module.exports = {
     ["p", "**Baseline.** For comparison, `models/baseline.py` trains a character n-gram (2 to 5) TF-IDF with logistic regression for intent and for department, and a CRF with lexical features for slots. Character n-grams are a strong choice for noisy Roman Urdu because they are robust to spelling variation."],
     ["p", "**Serving.** The backend loads the newest trained weights automatically, and falls back to the baseline if no weights or no PyTorch are present, so the demo always runs. Inference takes about 28 ms per message on a CPU."],
 
-    ["h2", "5.4 Rule Layer and Department Routing"],
+    ["h2", "5.4 Safety Layer, Rules and Department Routing"],
     ["p", "A learned model is not trusted alone for decisions that matter. A rule layer (`backend/nlu.py`, `routing.py`) runs after the model and every rule that fires is logged in the trace shown in the demo:"],
     ["ul", [
-      "**Emergency keywords** in all three scripts (behosh, saans nahi aa rahi, zeher, بے ہوش ...) override everything.",
+      "**Emergency keywords** in all three scripts (behosh, saans nahi aa rahi, zeher, بے ہوش ...) override everything: the fixed Rescue 1122 reply is sent and the LLM is not called.",
       "**Regular expressions** for phone numbers and booking references (MB-xxxx), and **doctor names** matched against the database.",
-      "**Routing order:** an explicit doctor, then an explicitly named department, then the symptom. For a symptom, organ and complaint keywords in Urdu script, Roman Urdu and English, plus a stated age (12 or under means pediatrics), decide when they point to one department; otherwise the model's department head decides.",
-      "**Confidence fallback:** below 0.40 department confidence the bot routes to the General Physician and tells the user why, meeting the transparency requirement.",
-      "**Dialogue-context rules:** a short ordinal (\"1\", \"pehla wala\") picks an offered slot; short yes/no words answer a yes/no question; a weak task switch (confidence under 0.75) in the middle of a task is ignored.",
+      "**Routing hint:** an explicit doctor, then an explicitly named department, then the symptom. For a symptom, organ and complaint keywords in Urdu script, Roman Urdu and English, plus a stated age (12 or under means pediatrics), decide when they point to one department; otherwise the model's department head decides. The result is given to Claude as a routing hint, and the system prompt tells it to prefer General Physician when unsure and never to guess a specialist.",
+      "**Confidence fallback:** below 0.40 department confidence the routing hint is General Physician, meeting the transparency requirement.",
+      "**Yes/no check in code:** short yes/no words in all three scripts (`guards.py`), together with XLM-R's confirm intent, decide whether the patient agreed to a summary. The LLM cannot override this.",
     ]],
     ["p", "The keyword backstop was added because XLM-R sent some natural Urdu-script symptoms to the wrong department with full confidence (for example \"گلے میں درد ہے اور بخار\", *sore throat and fever*, went to cardiology; it now goes to ENT). Its effect is measured in Section 7.2."],
 
-    ["h2", "5.5 Dialogue Manager"],
-    ["p", "The dialogue manager (`backend/dialogue.py`) is rule-based and keeps a belief state per session: the current task, filled slots, the question being awaited, the user's script, offered slots and any booking reference. Its main policies are:"],
+    ["h2", "5.5 Dialogue Agent: Claude Haiku 5.5 with Tools"],
+    ["p", "The conversation is run by an LLM agent (`backend/llm_agent.py`) built on Claude Haiku 5.5 through the Anthropic API [34]. An LLM handles what fixed rules handle poorly: several requests in one message, changing one's mind, side questions, and phrasing no template anticipated. It is not trusted with facts or actions, however. It sees the schedule only through tools, and every write passes checks in code. For each user message the agent receives a `<context>` block with the current date and time, the reply language, XLM-R's intent, department and slots (with dates and times already resolved by `normalize.py`), the routing hint, any named doctor and any pending action. The system prompt tells it to treat XLM-R as a strong hint, not as truth."],
+    ["table", {
+      caption: "Tools available to the agent", widths: [1.9, 4.4], left: true,
+      header: ["Tool", "What it does"],
+      rows: [
+        ["search_slots", "Free slots for a department or doctor and a date/time range, up to four spread over days and doctors, each with a slot_id; looks up to 14 days ahead when nothing is free"],
+        ["list_doctors, clinic_info", "Doctors with duty days, hours and fee; clinic address, hours and fees"],
+        ["find_appointment", "Existing bookings by booking number or by the phone number used to book"],
+        ["propose_booking, propose_cancel, propose_reschedule", "Step 1 of a write: checks the request (slot still free, valid phone, booking exists and is not past, same department for a reschedule) and stores it as pending; the code shows the patient a fixed summary"],
+        ["confirm_pending", "Step 2: writes the pending action, only if it was proposed in the previous turn and the patient's latest message is a yes"],
+      ],
+    }],
+    ["p", "Guards enforced in code, whatever the LLM says:"],
     ["ul", [
-      "**Slot order.** Booking needs a department or doctor, a date and a time, then the patient's name and phone. Availability is checked before personal details are asked for, so nobody types their number for a slot that does not exist.",
-      "**Date and time understanding** (`normalize.py`): kal, parson, agle somwar, 25 tareekh, دو دسمبر, saade 9, paune 6, 4 baje ke baad, Zuhr ke baad, shaam 6 se 7 ke beech. Hours 1 to 7 without am or pm mean pm, matching clinic hours.",
-      "**Slot negotiation.** If the requested time is taken or the doctor is off duty, the bot offers the nearest real free slots; on Sundays it explains the clinic is closed.",
-      "**No invented facts.** Offers come only from free slots in the database, booking numbers only from inserts, and nothing is written without a \"yes\" to a full summary.",
-      "**Corrections.** Any slot can be changed at any time (\"nahi, parson\", \"time badal dein\") and the plan is rebuilt.",
-      "**Emergencies.** When emergency keywords fire, the bot drops the task and tells the user to call Rescue 1122. When only the model predicts an emergency, the bot still gives the 1122 advice first, then offers a booking with the routed department in case it is not urgent, so a false alarm is not a dead end.",
-      "**Out of scope.** Requests for diagnosis or medicine doses are politely declined.",
-      "**Language of the reply.** A mostly Urdu-script message gets an Urdu-script reply; everything else gets Roman Urdu (`replies.py`).",
+      "**Real slots only.** A booking can use only a slot_id that search_slots returned in this conversation and that is still free; the LLM never types a doctor, day or time to book.",
+      "**Confirmation before every write.** The fixed summary is always appended to the reply if the LLM left it out, and confirm_pending is refused unless the patient's next message is a yes (`guards.py` yes/no words or XLM-R's confirm intent). A \"no\" or a change leads to a new search and a new proposal.",
+      "**No invented booking numbers.** Any MB-xxxx in the reply that is not in the database is removed, and the real number from the insert is always added to the reply.",
+      "**Emergencies before the LLM.** Keyword emergencies never reach the LLM. When only XLM-R predicts an emergency, the 1122 advice is placed in front of Claude's reply and Claude may still help book, so a false alarm is not a dead end.",
+      "**Database guards** (Section 5.6) still stop double bookings even if two conversations race for one slot.",
+      "**Failures.** If the API call fails (no connection, no credit), the patient is asked to try again or call the clinic, and the half-finished turn is dropped so the history stays valid. Without an API key the backend starts but the chat answers with setup instructions instead of silently changing behaviour.",
     ]],
+    ["p", "**Model settings.** Claude Haiku 5.5 (input $0.10, output $0.50 per million tokens) with low reasoning effort for fast replies, at most eight model calls per user message, and a structured JSON output (`reply`, `task`, `awaiting`) so the code always knows what the agent is waiting for. The system prompt and tool list are identical on every call so they can be served from the prompt cache. The prompt also asks for short, warm replies in Urdu script or in Roman Urdu with English words, as the patient wrote, and forbids diagnosis and medicine advice. A typical booking conversation is about 5 patient messages and 8 to 12 model calls, roughly $0.003 to $0.01."],
+    ["p", "**Date and time understanding** stays in code (`normalize.py`): kal, parson, agle somwar, 25 tareekh, دو دسمبر, saade 9, paune 6, 4 baje ke baad, Zuhr ke baad, shaam 6 se 7 ke beech. Hours 1 to 7 without am or pm mean pm, matching clinic hours. Fixed texts that must be exact (confirmation summaries, booking results, the 1122 reply) come from `replies.py` in both scripts."],
 
     ["h2", "5.6 Clinic Database and Concurrency"],
     ["p", "The clinic database (`backend/clinic_db.py`, `db.py`) has five tables: departments, doctors (16, two per department), duty hours (a morning 10 AM to 2 PM and an evening 5 PM to 9 PM shift), appointments in 20-minute slots, and reminders. The same code runs on SQLite for the laptop demo and on PostgreSQL in deployment; SQL is written once and the layer adapts placeholders and types."],
     ["p", "To meet the zero-double-booking requirement, `Clinic.book` and `Clinic.reschedule` perform the availability check and the insert in one transaction after `SELECT ... FROM doctors WHERE id = ? FOR UPDATE`. Two patients confirming slots with the same doctor queue on that row lock, and the second sees the first booking when it re-checks. A partial unique index on (doctor, day, time) for booked rows is a second guard. On SQLite, `BEGIN IMMEDIATE` locks the whole database."],
 
     ["h2", "5.7 Sessions, Reminders and Staff View"],
-    ["p", "Each turn loads the session state, runs the dialogue manager and saves the state with a 30-minute idle timeout, in Redis when configured. Because state is outside the process, several backend workers can serve the same conversation and a restart does not lose a half-finished booking."],
+    ["p", "Each turn loads the session state (including the agent's message history and the slots it has been offered), runs the agent and saves the state with a 30-minute idle timeout, in Redis when configured. Because state is outside the process, several backend workers can serve the same conversation and a restart does not lose a half-finished booking."],
     ["p", "The reminder worker runs every five minutes and sends two SMS per booking: one when the appointment is 3 to 24 hours away and one when it is less than 3 hours away, in Urdu script or Roman Urdu depending on how the patient chatted. A (booking, kind) primary key in the reminders table guarantees each reminder is sent once, even with several workers. Providers are pluggable: a log provider for demos, a webhook for a local SMS gateway, and Twilio. The staff page (`/admin`) shows every doctor's slots for a day, patient details, a cancel button and the reminder log, protected by a staff token."],
 
     ["h2", "5.8 Voice Channel"],
@@ -332,8 +344,8 @@ module.exports = {
       caption: "Backend API endpoints", widths: [2.6, 3.6], left: true,
       header: ["Endpoint", "Purpose"],
       rows: [
-        ["GET /api/health", "NLU engine, database, session store and reminder provider in use"],
-        ["POST /api/chat", "One text turn: reply, NLU output, rules fired, dialogue decisions and state"],
+        ["GET /api/health", "NLU engine, LLM model (or \"not_configured\"), database, session store and reminder provider in use"],
+        ["POST /api/chat", "One text turn: reply, NLU output, the agent's tool calls, guards fired and state (503 with setup steps if no API key is set)"],
         ["POST /api/voice", "One spoken turn (audio upload): transcript, timing, then the same as /api/chat"],
         ["POST /api/tts", "Urdu text to WAV audio"],
         ["POST /api/reset", "Start a new conversation"],
@@ -354,6 +366,7 @@ module.exports = {
       rows: [
         ["Language", "Python 3.10+, TypeScript", "As proposed"],
         ["NLU", "PyTorch, Hugging Face Transformers, XLM-R; scikit-learn and sklearn-crfsuite for the baseline", "As proposed"],
+        ["Dialogue agent", "Claude Haiku 5.5 through the Anthropic Python SDK (tool use, structured output, prompt caching)", "Added after the mid evaluation"],
         ["Speech", "faster-whisper (Whisper large-v3-turbo), MMS-TTS", "Extension"],
         ["Backend", "FastAPI, uvicorn", "As proposed"],
         ["Database", "PostgreSQL 16 (SQLite for the demo)", "As proposed"],
@@ -374,7 +387,7 @@ module.exports = {
         ["data_gen/ (schema, templates, lexicons, generate, build_dataset, audit_labels)", "1,456", "Dataset generation, splits and label audit"],
         ["models/train_xlmr.py, predict_xlmr.py, baseline.py", "", "Training and inference for XLM-R and the baseline"],
         ["models/llm_eval.py, local_eval.py", "", "LLM comparison on the same messages"],
-        ["backend/dialogue.py", "774", "Dialogue manager"],
+        ["backend/llm_agent.py, guards.py", "833", "Claude agent: prompt, tools, guards, API client"],
         ["backend/nlu.py, routing.py, normalize.py", "730", "NLU engines, rule layer, keyword routing, dates and times"],
         ["backend/clinic_db.py, db.py, sessions.py", "546", "Clinic schedule, bookings, database layer, session stores"],
         ["backend/main.py, replies.py, reminders.py", "592", "API, bot replies in two scripts, reminder worker"],
@@ -386,7 +399,7 @@ module.exports = {
     }],
 
     ["h2", "6.3 User Interface"],
-    ["p", "The patient interface (Figure 6.1) is a chat window with a microphone button and example messages. For the demonstration, a side panel shows what the system understood for every message: intent and confidence, department, slots, the rules that fired, the dialogue manager's decisions and the dialogue state. A second tab shows the appointments table, with new bookings highlighted. Figure 6.2 shows a spoken turn and Figure 6.3 the staff schedule."],
+    ["p", "The patient interface (Figure 6.1) is a chat window with a microphone button and example messages. For the demonstration, a side panel shows what the system understood for every message: intent and confidence, department, slots, the rules that fired, every tool call the agent made with its result, the guards that fired, and the dialogue state. A second tab shows the appointments table, with new bookings highlighted. Figure 6.2 shows a spoken turn and Figure 6.3 the staff schedule."],
     ["fig", { file: "results/demo_screens/chat.png", caption: "Patient chat: a booking completed and a cancellation started, with the NLU and dialogue state panel", width: 6.0 }],
     ["fig", { file: "results/demo_screens/voice.png", caption: "A spoken Urdu turn: the Whisper transcript, timing and the reply", width: 6.0 }],
     ["fig", { file: "results/demo_screens/admin.png", caption: "Staff schedule page: each doctor's 20-minute slots, bookings made by the chatbot and cancel buttons", width: 6.0 }],
@@ -397,13 +410,13 @@ module.exports = {
       caption: "Docker Compose services", widths: [1.2, 1.8, 3.4], left: true,
       header: ["Service", "Image", "Role"],
       rows: [["db", "postgres:16-alpine", "Clinic data in a persistent volume"], ["redis", "redis:7-alpine", "Conversation state"],
-        ["backend", "backend/Dockerfile", "FastAPI, NLU, dialogue manager, optional voice"], ["reminders", "same image", "Reminder worker, every 5 minutes"],
+        ["backend", "backend/Dockerfile", "FastAPI, NLU, Claude agent client, optional voice"], ["reminders", "same image", "Reminder worker, every 5 minutes"],
         ["frontend", "frontend/Dockerfile", "Next.js server; forwards /api/* to the backend"]],
     }],
-    ["p", "For a real clinic the stack should be placed behind HTTPS, only the frontend port published, the secrets changed and the database volume backed up; these steps are documented in `DEPLOY.md`."],
+    ["p", "For a real clinic the stack should be placed behind HTTPS, only the frontend port published, the secrets changed and the database volume backed up; these steps are documented in `DEPLOY.md`. The Anthropic API key is passed to the backend as the `ANTHROPIC_API_KEY` environment variable from a git-ignored `.env` file and is never built into an image."],
 
     ["h2", "6.5 Testing"],
-    ["p", "The automated test suite (`backend/tests/`) covers date and time parsing, complete dialogues (booking, correction at confirmation, cancellation, rescheduling, Sunday and off-duty handling, emergencies mid-booking, out-of-scope requests), routing regressions such as the Tuesday/swallow bug, voice transcript cleanup, and the deployment layer (database API, reminders, staff routes and token, session stores, and a 30-thread race for one slot). On the final code the suite gives **102 passed and 1 skipped** (the skipped test needs the XLM-R weights, which were not loaded on the test machine). Seven deployment tests also run against PostgreSQL and one against Redis when those servers are available."],
+    ["p", "The automated test suite (`backend/tests/`) covers date and time parsing, routing regressions such as the Tuesday/swallow bug, voice transcript cleanup, the deployment layer (database API, reminders, staff routes and token, session stores, and a 30-thread race for one slot), and the agent. The agent tests need no API key: a scripted fake LLM plays back tool calls, and the tests check that only offered slots can be booked, that nothing is written without the patient's yes or after a \"no\", that invented booking numbers are removed, that an emergency keyword never reaches the LLM, that an API failure keeps the chat usable, that a missing key gives a clear error, and the exact request sent to the Anthropic API. On the final code the suite gives **102 passed and 1 skipped** (the skipped test needs a Redis server). Seven deployment tests also run against PostgreSQL and one against Redis when those servers are available."],
 
     // =====================================================================================================
     ["h1", "Evaluation and Results"],
@@ -485,35 +498,36 @@ module.exports = {
     }],
     ["fig", { file: F + "fig_llm_compare.png", caption: "Free-form intent accuracy and median latency per message for each model", width: 6.2 }],
     ["p", "**Fine-tuning wins clearly.** The 270M-parameter XLM-R beats the 7B LLM by 11 points of free-form intent accuracy and 22 points on unseen templates, and runs about 400 times faster on the same hardware. On the free-form set 28 messages are right only for XLM-R and 12 only for the LLM; McNemar's test gives p ≈ 0.02, so the difference is significant. Scale and examples matter a great deal for the LLM (0.48 to 0.66 to 0.74 from 3B zero-shot to 3B few-shot to 7B few-shot). Its exact slot F1 is low mainly because it trims or rewrites spans (\"9 baje\" for \"saade 9 baje\", or transliterating a Roman name into Urdu script), and its routing is weakest for Urdu script (0.58 department accuracy on free-form)."],
-    ["p", "**Where the LLM wins.** The two models make different mistakes. The LLM gets describe_symptom right 95% of the time on free-form text against 67% for XLM-R, because it understands naturally phrased symptoms no template resembles (\"subah uthte hi chakkar aata hai\", \"کندھا اوپر نہیں اٹھتا\"), and it caught \"my father is having a heart attack please help\", which XLM-R missed. This suggests two cheaper uses of an LLM than putting it in the chat loop: paraphrasing training data to make it more natural, and a fallback called only when XLM-R's confidence is low (Section 8.3)."],
+    ["p", "**Where the LLM wins.** The two models make different mistakes. The LLM gets describe_symptom right 95% of the time on free-form text against 67% for XLM-R, because it understands naturally phrased symptoms no template resembles (\"subah uthte hi chakkar aata hai\", \"کندھا اوپر نہیں اٹھتا\"), and it caught \"my father is having a heart attack please help\", which XLM-R missed. This shaped the final design (Section 5.5): XLM-R stays as the fast and accurate NLU, and a hosted LLM, Claude Haiku 5.5, runs the conversation with XLM-R's output as hints, so the LLM's understanding of unusual phrasing is used where it helps without giving up the encoder's accuracy on intents and slots."],
     ["p", "**Cost.** The local runs cost nothing but are far too slow for a chat without a GPU. A projected API cost with the same few-shot prompt, at November 2026 list prices and with prompt caching, is about $0.06 per 1,000 messages for Claude Haiku 5.5 and $1.20 for Claude Sonnet 5.5; these are estimates from Qwen's token counts, not measurements."],
 
     ["h2", "7.4 Whole Dialogues with Simulated Users"],
-    ["p", "`backend/simulate.py` plays a cooperative user with a goal (book 70%, cancel 15%, reschedule 15%) and judges success in the database, not in the bot's words. Each line uses 300 dialogues with seed 7, and both NLU engines use the same dialogue manager. \"Before\" is the dialogue manager without the keyword backstop; \"after\" is the final version."],
+    ["p", "`backend/simulate.py` plays a cooperative user with a goal (book 70%, cancel 15%, reschedule 15%) against the Claude agent and judges success in the database, not in the bot's words. Openers are held-out test messages (unseen templates) or free-form messages; short answers (\"kal\", \"Ali\", \"0300...\") come from held-out rows. The agent's `awaiting` field tells the simulator what to answer. The script also records turns, model calls, tokens, the cost in US dollars and any invented booking number, and stops when a cost limit is reached. Because every dialogue costs money, each line uses 30 dialogues (seed 7), so one dialogue is 3.3 percentage points."],
+    ["todo", [
+      "Run `python simulate.py --n 30` and `python simulate.py --n 30 --freeform` in `backend/` with the API key set (about $0.10 to $0.30 each), then fill Table 7.6 from `results/dialogue_sim/xlmr_llm.json` and `xlmr_llm_freeform.json`.",
+    ]],
     ["table", {
-      caption: "Task success in simulated dialogues", widths: [1.7, 0.9, 1, 1, 1, 1, 1],
-      header: ["Openers", "NLU", "Success before", "Success after", "Booking before", "Booking after", "Invented booking numbers"],
+      caption: "Claude agent with simulated users (to be filled)", widths: [1.4, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 1],
+      header: ["Openers", "Task success", "Booking", "Cancel", "Reschedule", "Avg turns", "Invented booking numbers", "Cost per 1,000 dialogues"],
       rows: [
-        ["Free-form", "Baseline", "85.0%", "97.3%", "80.1%", "96.4%", "0"],
-        ["Free-form", "**XLM-R**", "94.0%", "**99.7%**", "91.5%", "**99.5%**", "0"],
-        ["Test templates", "Baseline", "99.3%", "100%", "99.1%", "100%", "0"],
-        ["Test templates", "XLM-R", "98.7%", "100%", "98.0%", "100%", "0"],
+        ["Test templates", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]"],
+        ["Free-form", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]"],
       ],
-      note: "Template lines leave out the 18 to 21 openers per 300 affected by the v1 adult-pediatrics label bug. Source: results/dialogue_sim/, DEMO.md.",
+      note: "30 dialogues per line, seed 7, Claude Haiku 5.5, XLM-R NLU. Median time per turn: [[ ]] s. Source: results/dialogue_sim/xlmr_llm*.json.",
     }],
-    ["p", "The simulated user answers in template language and always cooperates, and free-form openers are drawn with repetition from 145 messages, so these are upper bounds that show the components work together, not a measure of real-patient success. Importantly, in no dialogue did the bot invent a booking number."],
+    ["p", "The simulated user answers in template language and always cooperates, so these numbers are upper bounds that show the components work together, not a measure of real-patient success. The agent's main strength, handling messages nobody planned for (several requests in one message, changing one's mind, side questions), is not exercised by the simulator and is shown in the demonstration transcripts instead. Invented booking numbers can never reach the patient, because the guard removes any number not in the database."],
 
     ["h2", "7.5 Safety: Emergency Detection"],
     ["table", {
       caption: "Emergency detection on held-out messages", widths: [2.2, 1.6, 1.6, 1.6],
       header: ["NLU", "Template emergencies caught", "Free-form emergencies caught", "False alarms (free-form)"],
-      rows: [["**XLM-R + rules**", "**37 / 37**", "**8 / 8**", "3.6%"], ["Baseline + rules", "37 / 37", "7 / 8", "0.7%"]],
+      rows: [["**XLM-R + safety layer**", "**37 / 37**", "**8 / 8**", "3.6%"], ["Baseline + safety layer", "37 / 37", "7 / 8", "0.7%"]],
       note: "False alarms on the 1,414 non-emergency template messages: 0% with XLM-R. Source: backend/emergency_check.py, results/dialogue_sim/emergency_*.json.",
     }],
-    ["p", "Every held-out emergency message receives the Rescue 1122 advice with XLM-R. Its false alarms (for example \"khana hazam nahi hota\", *I cannot digest food*) are not dead ends, because a model-only emergency still offers a booking after the advice (Section 5.5). For a clinic agent, a false alarm costs a sentence, while a missed emergency could cost a life, so this trade-off is deliberate."],
+    ["p", "These numbers measure the code-level safety layer in front of the agent: an emergency keyword returns the fixed reply before Claude is called, and XLM-R's emergency intent puts the 1122 advice in front of Claude's reply. `emergency_check.py` runs this layer with the LLM replaced by a stub that never mentions 1122, so the result is what the code guarantees, independent of the LLM and free to run; the system prompt also tells Claude to send emergencies to 1122, which can only add to it. Every held-out emergency message receives the Rescue 1122 advice with XLM-R. Its false alarms (for example \"khana hazam nahi hota\", *I cannot digest food*) are not dead ends, because Claude may still help book after the advice (Section 5.5). For a clinic agent, a false alarm costs a sentence, while a missed emergency could cost a life, so this trade-off is deliberate."],
 
     ["h2", "7.6 Voice"],
-    ["p", "Speech recognition was evaluated on two sets: **FLEURS** (100 clips of real people reading Urdu news-style sentences, test split) and **synthetic clinic speech** (150 held-out Urdu-script messages from the dataset, covering every intent, spoken by the MMS voice, clean and with room noise at 10 dB SNR). Because the clinic clips are labelled, we also measured whether the NLU, exactly as the dialogue manager uses it, still recovers the intent and department from the transcript. Typed, the same 150 messages score 94.7% intent and 97.9% department accuracy."],
+    ["p", "Speech recognition was evaluated on two sets: **FLEURS** (100 clips of real people reading Urdu news-style sentences, test split) and **synthetic clinic speech** (150 held-out Urdu-script messages from the dataset, covering every intent, spoken by the MMS voice, clean and with room noise at 10 dB SNR). Because the clinic clips are labelled, we also measured whether the NLU, exactly as the backend uses it, still recovers the intent and department from the transcript. Typed, the same 150 messages score 94.7% intent and 97.9% department accuracy."],
     ["table", {
       caption: "Whisper model sizes (int8, 4-core CPU), clean audio", widths: [2, 1, 0.8, 1, 1, 1, 1, 0.9],
       header: ["Whisper", "FLEURS WER", "FLEURS CER", "Clinic WER", "Intent from voice", "Dept from voice", "Emergencies", "Sec / msg"],
@@ -544,7 +558,7 @@ module.exports = {
     ["h2", "7.7 Deployment, Load and Concurrency"],
     ["p", "The Docker stack (one uvicorn worker, PostgreSQL 16, Redis 7) was load-tested with Locust on a 4-CPU cloud machine. Each simulated patient opens a session and plays a whole conversation (booking in Roman Urdu or Urdu script, a symptom, doctor timings, check or cancel by booking number, or an emergency), waiting 1 to 3 seconds between messages. A turn fails on any HTTP error, empty reply, or an emergency without the 1122 advice. After each run the test reads every appointment and fails if any slot is booked twice."],
     ["table", {
-      caption: "Load test results (baseline NLU, one worker)", widths: [0.9, 0.9, 0.9, 0.9, 0.9, 0.8, 0.8, 0.8, 0.9, 0.9],
+      caption: "Load test results (baseline NLU, one worker, before the LLM agent)", widths: [0.9, 0.9, 0.9, 0.9, 0.9, 0.8, 0.8, 0.8, 0.9, 0.9],
       header: ["Run", "Patients", "Requests", "Failures", "Req/s", "Median", "p95", "p99", "Bookings", "Double-booked"],
       rows: [
         ["u50", "50", "2,948", "0", "25", "7 ms", "18 ms", "50 ms", "132", "0"],
@@ -557,6 +571,7 @@ module.exports = {
     ["fig", { file: F + "fig_loadtest.png", caption: "Response time percentiles at 50, 100 and 200 concurrent simulated patients", width: 5.8 }],
     ["p", "Two hundred patients chatting at once are served in under 40 ms for 95% of messages, with no errors; a small clinic receives a few dozen conversations an hour. The stress run finds the limit of one worker at about 170 requests per second, set by Python CPU in the single process, not by the database (PostgreSQL stayed under 15% CPU). Across all four runs 1,080 bookings were made, many racing for the same early slots, and none was double-booked. Separately, the 30-thread race test lets exactly one of 30 simultaneous bookings for one slot succeed, on both SQLite and PostgreSQL."],
     ["p", "The Docker image used for the load test was built without PyTorch, because the test environment blocked the PyTorch download, so these numbers are for the baseline NLU. XLM-R takes about 28 ms per message on CPU against about 5 ms for the baseline, so one worker should serve roughly 25 to 30 messages a second, about 60 to 80 patients at the same pace. This estimate is to be replaced with a measurement (Section 7.10)."],
+    ["p", "These runs were made before Claude became the dialogue agent, so they measure the server, NLU, database, Redis and the booking locks, not the LLM. With the agent, each patient message also waits for one or more API calls (typically 1 to 3 seconds in total, set by Anthropic's service rather than by this server) and costs a fraction of a cent, so a 200-patient run was not repeated on the project's $5 API budget. The concurrency guarantees do not depend on the dialogue layer: every write still goes through the same locked transactions."],
 
     ["h2", "7.8 Real Typed Messages"],
     ["p", "The free-form set was not written by patients, so the fairest test of the NLU is messages from real people. `real_test/` contains a collection sheet, a labelling guide and a scoring script. Participants (classmates, friends and family) are asked for 5 to 10 messages each, written \"the way you would actually WhatsApp a clinic\", covering bookings for themselves, a child and an elderly parent, a named doctor, cancel, reschedule, check, clinic information, one emergency, greetings and one off-topic question, with fake names and numbers."],
@@ -591,6 +606,7 @@ module.exports = {
       "**v2 model weights.** The v2 final weights (`joint_xlmr.pt`, 1.1 GB) were trained but never copied out of the training environment (Colab). Export them, split them with `scripts/split_weights.sh results/xlmr_v2/model/joint_xlmr.pt` and commit the parts, so the deployed system uses v2 instead of the v1 final model.",
       "**LLM comparison with v2.** Once the v2 weights are available, run `python models/local_eval.py --out results/llm_compare` and update the XLM-R row of Tables 7.4 and 7.5 (currently the v1 final model).",
       "**Load test with XLM-R.** Build the image with `WITH_XLMR=1` and rerun the u200 load test (Section 7.7); add the row to Table 7.10 and replace the estimate in the text.",
+      "**Claude agent.** Run the two simulated-user runs of Section 7.4 (under $1 together) and a tiny load test with the agent (`-u 3 -r 1 -t 30s`, about $0.10) to measure response time per turn; retake the chat screenshots (Figures 6.1 and 6.2) so the side panel shows the tool calls.",
     ]],
 
     ["h2", "7.11 Requirements Traceability"],
@@ -600,12 +616,12 @@ module.exports = {
       rows: [
         ["Understand code-switched input (FR1, FR2)", "0.96 / 0.83 intent accuracy on unseen templates / free-form; at least 0.94 in every style on unseen templates"],
         ["Department routing with fallback (FR3)", "1.00 on unseen templates; 98.2% on free-form with the backstop; GP below 0.40 confidence"],
-        ["Multi-turn dialogue and booking (FR4 to FR6)", "99.7% simulated task success with free-form openers; 0 invented booking numbers"],
+        ["Multi-turn dialogue and booking (FR4 to FR6)", "Claude agent: [[ ]] simulated task success with free-form openers (Table 7.6); writes only through confirmed tool calls; invented booking numbers removed by a guard"],
         ["Reminders (FR7)", "Two SMS per booking, sent exactly once; tested in test_deploy.py"],
         ["Emergencies (FR8)", "45 / 45 held-out emergency messages caught with XLM-R; 12 / 12 spoken"],
         ["Voice (FR9)", "21.4% WER on real Urdu speech; 78.7% intent from synthetic speech"],
         ["No double booking", "0 of 1,080 load-test bookings; 1 of 30 racing threads succeeds"],
-        ["Performance and scalability", "p95 39 ms at 200 concurrent patients (baseline NLU); XLM-R 28 ms per message"],
+        ["Performance and scalability", "Server p95 39 ms at 200 concurrent patients (baseline NLU, before the LLM agent); XLM-R 28 ms per message; Claude adds [[ ]] s per turn"],
       ],
     }],
 
@@ -613,8 +629,8 @@ module.exports = {
     ["h1", "Conclusion and Future Work"],
     ["h2", "8.1 Conclusion"],
     ["p", "MedBook shows that a clinic booking agent can understand patients in the way they actually write, in Urdu script, Roman Urdu, English or a mix, and complete a real, verified booking. Building a labelled dataset from templates, with test splits that hold out whole templates and a separate free-form set, made it possible to train a joint XLM-R model with no real patient data, and gave an honest picture of where it generalises: 0.96 intent accuracy on unseen templates and 0.83 on free-form text, against 0.67 for a strong classical baseline. A careful label audit found and fixed errors that would otherwise have taught the model to send adults to pediatrics."],
-    ["p", "A key finding is that, for a narrow task with a defined label set, a fine-tuned 270M-parameter encoder is both more accurate and about 400 times faster than a prompted 7B LLM on the same hardware. The LLM's strength, understanding natural symptom descriptions, is better used offline to enrich training data than in the chat loop."],
-    ["p", "The design choice to combine a learned model with explicit rules was essential. Rules make emergency handling reliable, make routing transparent and correctable, and guarantee the properties a clinic cares about most: no invented slots or booking numbers, nothing written without the patient's confirmation, and no double bookings even under heavy concurrent load. The system is deployable with one command and adds a working Urdu voice channel that was beyond the original scope."],
+    ["p", "A key finding is that, for a narrow task with a defined label set, a fine-tuned 270M-parameter encoder is both more accurate and about 400 times faster than a prompted 7B LLM on the same hardware for understanding single messages. The LLM's strength, understanding natural phrasing and holding a flexible conversation, is used instead in the dialogue layer: Claude Haiku 5.5 runs the conversation with XLM-R's analysis as hints, so each model does the part it is best at."],
+    ["p", "The design choice to surround the learned models with explicit rules was essential. The LLM is free to talk but not to act on its own: emergencies are handled before it is called, it can book only real free slots through tools, and code checks the patient's confirmation before anything is written. This guarantees the properties a clinic cares about most: no invented slots or booking numbers, nothing written without the patient's confirmation, and no double bookings even under heavy concurrent load. The system is deployable with one command and adds a working Urdu voice channel that was beyond the original scope."],
 
     ["h2", "8.2 Limitations"],
     ["ul", [
@@ -623,14 +639,16 @@ module.exports = {
       "**Symptom-to-department mappings have not been reviewed by a doctor.** They are a scheduling aid, not medical triage.",
       "**One clinic, fixed shifts.** Multi-branch clinics, variable slot lengths and doctor leave are not modelled.",
       "**Shared staff token.** The staff page uses one shared password rather than per-user accounts.",
-      "**Simulated users are cooperative.** Task success from simulation is an upper bound.",
+      "**Simulated users are cooperative.** Task success from simulation is an upper bound, and with a small API budget each simulated line has only 30 dialogues.",
+      "**Dependence on a hosted LLM.** Every chat needs the Anthropic API: an internet connection, an API key and a small cost per message (about $0.003 to $0.01 per booking conversation). Patient messages are sent to a third-party service, which a real clinic must cover in its privacy notice. If the API is unavailable the bot asks the patient to try again or call the clinic.",
+      "**LLM wording varies.** The guards bound what the agent can do, but its replies are not fully deterministic, so two runs of the same conversation can be worded differently.",
     ]],
 
     ["h2", "8.3 Future Work"],
     ["ul", [
-      "**WhatsApp channel** through the WhatsApp Business API or Twilio, reusing the same dialogue manager; reminders can use the same provider interface.",
+      "**WhatsApp channel** through the WhatsApp Business API or Twilio, reusing the same agent; reminders can use the same provider interface.",
       "**LLM paraphrase augmentation:** use an LLM to reword training rows into natural phrasing (`data_gen/paraphrase.py` is ready) and retrain XLM-R, keeping its 28 ms runtime.",
-      "**LLM fallback** called only when XLM-R's intent confidence is low, to combine the encoder's speed with the LLM's understanding of unusual phrasing.",
+      "**Agent evaluation with real patients:** run real typed conversations (Section 7.8) end to end through the Claude agent, and measure cost and response time per conversation in a pilot.",
       "**Pre-training on MASSIVE Urdu** before MedBook fine-tuning, and training on the real messages once enough are collected (with a fresh held-out set).",
       "**Roman-Urdu speech:** a TTS voice for Roman-Urdu replies, and fine-tuning Whisper on recorded clinic speech.",
       "**Clinical review** of the symptom lexicon by a doctor, and a pilot with a real clinic's reception staff.",
@@ -673,13 +691,14 @@ module.exports = {
       "I. Loshchilov and F. Hutter, \"Decoupled weight decay regularization,\" in *Proc. ICLR*, 2019.",
       "T. Kudo and J. Richardson, \"SentencePiece: A simple and language independent subword tokenizer and detokenizer for neural text processing,\" in *Proc. EMNLP: System Demonstrations*, 2018.",
       "G. Gerganov et al., \"llama.cpp: LLM inference in C/C++,\" GitHub repository, https://github.com/ggml-org/llama.cpp.",
+      "Anthropic, \"Tool use with Claude\" and \"Models overview: Claude Haiku 5.5,\" Claude Developer Platform documentation, 2026. https://docs.anthropic.com.",
     ]],
 
     // =====================================================================================================
     ["h1u", "Appendix A: Example Dialogues"],
     ["p", "**A.1 Generated training dialogue (from dataset v2).** Labels in brackets are the user's intent or the system action."],
     ["code", "user:   salam, koi hai?                                  [greet]\nsystem: Walaikum salam! Main MedBook hoon, kaise madad karun?\nuser:   mujhe 1 tareekh 4 baje ke baad Dr. Shazia Kanwal se\n        appointment chahiye                              [book_appointment]\nsystem: Patient ka naam bata dein.                       [ask PATIENT_NAME]\nuser:   Zainab                                           [inform]\nsystem: Apna mobile number bata dein.                    [ask PHONE]\nuser:   mera number 0333 7654321                         [inform]\nsystem: (summary: doctor, date, time, name, phone)\n        Confirm kar doon?\nuser:   g                                                [confirm]\nsystem: Ho gaya! Aapka booking number MB-8941 hai.       [done]"],
-    ["p", "**A.2 Demonstration script** used at the mid evaluation (run against the live system):"],
+    ["p", "**A.2 Demonstration script** (first used at the mid evaluation; run against the live system with the Claude agent, whose wording varies between runs):"],
     ["ol", [
       "`salam, mujhe kal skin specialist ko dikhana hai` then `subah`, `2`, `Ali Raza`, `0300-1234567`, `ji haan`: the booking appears in the appointments tab with its MB number.",
       "`mere bete ko 3 din se bukhar hai`: routed to pediatrics from the symptom and the word \"bete\".",
@@ -692,7 +711,7 @@ module.exports = {
 
     ["h1u", "Appendix B: Reproducing the Results"],
     ["p", "All code, data and result files are in the project repository (github.com/bilalafzal6349/medbook). The main commands are:"],
-    ["code", "# dataset and audit\ncd data_gen && python build_dataset.py --out ../data/dataset_v2 && python audit_labels.py ../data/dataset_v2\n# baseline and XLM-R\ncd ../models && python baseline.py --data ../data/dataset_v2 --out ../results/baseline_v2\npython train_xlmr.py --data ../data/dataset_v2 --out ../results/xlmr_v2_main --epochs 5 --no_save\npython train_xlmr.py --data ../data/dataset_v2 --out ../results/xlmr_v2 --epochs 5 --train_on_val\n# system tests and evaluations\ncd ../backend && python -m pytest -q\npython simulate.py --n 300 --freeform && python route_eval.py && python emergency_check.py\npython voice_eval.py --set synthetic --models large-v3-turbo small --doctors\n# full stack and load test\ncd .. && docker compose up --build -d\ncd loadtest && locust -f locustfile.py --host http://localhost:8000 --headless -u 200 -r 20 -t 2m\n# report figures and this document\npython docs/report_figures/make_figures.py && node docs/report_src/build_report.js"],
+    ["code", "# dataset and audit\ncd data_gen && python build_dataset.py --out ../data/dataset_v2 && python audit_labels.py ../data/dataset_v2\n# baseline and XLM-R\ncd ../models && python baseline.py --data ../data/dataset_v2 --out ../results/baseline_v2\npython train_xlmr.py --data ../data/dataset_v2 --out ../results/xlmr_v2_main --epochs 5 --no_save\npython train_xlmr.py --data ../data/dataset_v2 --out ../results/xlmr_v2 --epochs 5 --train_on_val\n# system tests and evaluations\ncd ../backend && python -m pytest -q\npython route_eval.py && python emergency_check.py      # free\ncp .env.example .env   # paste ANTHROPIC_API_KEY, then: python check_llm.py\npython simulate.py --n 30 && python simulate.py --n 30 --freeform   # Claude agent, about $0.10-0.30 each\npython voice_eval.py --set synthetic --models large-v3-turbo small --doctors\n# full stack and load test\ncd .. && docker compose up --build -d\ncd loadtest && locust -f locustfile.py --host http://localhost:8000 --headless -u 3 -r 1 -t 30s   # small: each message calls Claude\n# report figures and this document\npython docs/report_figures/make_figures.py && node docs/report_src/build_report.js"],
 
     ["h1u", "Appendix C: Labelling Guide Summary for Real Messages"],
     ["p", "When a message does two things, the intent is the first rule that fits: emergency, then cancel / reschedule / check, then book, then doctor_availability, then describe_symptom, then clinic_info, then the rest. Any sign of danger (unconscious, cannot breathe, heavy bleeding, severe or sudden chest pain, stroke signs, poisoning, seizure, accident, self-harm) is labelled emergency; when in doubt, emergency. Slots are marked in a copy of the text as `[value](SLOT)`, and the scoring script checks that the labelled text equals the original text plus brackets, so a typo while labelling cannot silently change a test message. Real messages are used only for testing, never for training. The full guide is `real_test/LABELLING_GUIDE.md`."],

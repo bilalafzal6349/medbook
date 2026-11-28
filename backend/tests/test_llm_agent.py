@@ -1,15 +1,14 @@
 """LLM dialogue manager (llm_agent.py) with a scripted fake LLM, so the tests need no API key.
 They check the code-level guards: only real slots, no write without the user's yes, no invented
-booking numbers, the emergency hard stop, and the rules/LLM switch. Clock: Mon 23 Nov 2026 09:00."""
+booking numbers, the emergency hard stop, and the clear error when no key is set. Clock: Mon 23 Nov 2026 09:00."""
 import json
 import types
 
 import pytest
 
 from clinic_db import Clinic
-from dialogue import DialogueManager
-from llm_agent import (AnthropicProvider, LLMDialogueManager, ToolCall, Step, make_dialogue_manager,
-                       parse_final)
+from llm_agent import (AnthropicProvider, LLMDialogueManager, LLMNotConfigured, ToolCall, Step,
+                       make_dialogue_manager, parse_final)
 from nlu import NLU
 
 
@@ -172,13 +171,21 @@ def test_llm_error_keeps_chat_alive(llm):
     assert llm.sessions.get("s").messages == []      # broken turn not kept
 
 
-def test_switch_defaults_to_rules_without_key(nlu, tmp_path, monkeypatch):
+def test_no_key_is_a_clear_error_not_a_silent_fallback(nlu, tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
-    monkeypatch.setenv("MEDBOOK_DM", "auto")
     monkeypatch.setenv("MEDBOOK_LLM_PROVIDER", "anthropic")
-    dm = make_dialogue_manager(nlu, Clinic(tmp_path / "x.db"))
-    assert isinstance(dm, DialogueManager) and dm.mode == "rules"
+    with pytest.raises(LLMNotConfigured, match="backend/.env"):
+        make_dialogue_manager(nlu, Clinic(tmp_path / "x.db"))
+
+
+def test_key_set_gives_the_haiku_agent(nlu, tmp_path, monkeypatch):
+    pytest.importorskip("anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-not-real")
+    monkeypatch.setenv("MEDBOOK_LLM_PROVIDER", "anthropic")
+    monkeypatch.delenv("MEDBOOK_LLM_MODEL", raising=False)
+    dm = make_dialogue_manager(nlu, Clinic(tmp_path / "y.db"))   # no request is sent here
+    assert isinstance(dm, LLMDialogueManager) and dm.provider.model == "claude-haiku-5-5"
 
 
 def test_parse_final():

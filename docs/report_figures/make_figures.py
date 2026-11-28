@@ -278,8 +278,8 @@ box(ax, 4.5, 1.2, 3.2, 4.8, "", fc="#fbfbfa", ec=GRAY)
 ax.text(6.1, 5.75, "FastAPI backend", ha="center", fontsize=9.5, fontweight="bold", color=INK)
 box(ax, 4.7, 4.65, 2.8, 0.8, "Voice: Whisper large-v3-turbo\n+ cleanup, MMS-TTS (Urdu)", fc="#fdf0ea", ec=ORANGE, fs=7)
 box(ax, 4.7, 3.65, 2.8, 0.8, "NLU: XLM-R joint model\nintent + department + slots", fs=7)
-box(ax, 4.7, 2.65, 2.8, 0.8, "Rules: emergency, phone, MB-xxxx,\ndoctors, keyword routing, age", fc="#e8f7f1", ec=AQUA, fs=7)
-box(ax, 4.7, 1.45, 2.8, 1.0, "Dialogue manager\nbelief state, slot filling,\ncorrections, slot negotiation", fs=7)
+box(ax, 4.7, 2.65, 2.8, 0.8, "Safety layer: emergency stop,\nphone, MB-xxxx, routing hint", fc="#e8f7f1", ec=AQUA, fs=7)
+box(ax, 4.7, 1.45, 2.8, 1.0, "Claude Haiku 5.5 agent\ntool calls to the clinic DB;\nguards: real slots, yes first", fc="#f3eefc", ec="#7a5bd6", fs=7)
 box(ax, 8.1, 4.2, 1.8, 0.9, "Redis\nsession state", fc="#f4f3f0", ec=GRAY, fs=7.5)
 box(ax, 8.1, 2.4, 1.8, 1.2, "PostgreSQL\ndoctors, duty,\nappointments,\nreminders", fc="#f4f3f0", ec=GRAY, fs=7.5)
 box(ax, 8.1, 0.6, 1.8, 1.1, "Reminder worker\nevery 5 min, SMS", fc="#f4f3f0", ec=GRAY, fs=7.5)
@@ -296,18 +296,18 @@ steps = [("User message\n(text, or Whisper\ntranscript)", "#f4f3f0", GRAY),
          ("Normalise\nUrdu digits, dates,\ntimes (normalize.py)", "#eef4fc", BLUE),
          ("XLM-R NLU\nintent, dept,\nslots + confidence", "#eef4fc", BLUE),
          ("Rules on top\nemergency stop,\nregex, doctor names", "#e8f7f1", AQUA),
-         ("Update belief state\nmerge slots,\napply corrections", "#eef4fc", BLUE)]
+         ("Claude Haiku agent\nreads message +\nXLM-R hints", "#f3eefc", "#7a5bd6")]
 x = 0.1
 for t, fc, ec in steps:
     box(ax, x, 3.0, 1.75, 1.2, t, fc=fc, ec=ec, fs=7.5)
     if x > 0.2:
         arrow(ax, x - 0.25, 3.6, x, 3.6)
     x += 2.0
-steps2 = [("Reply in the user's\nscript; write booking\nonly after 'yes'", "#eef4fc", BLUE),
-          ("Confirm summary\n(any slot can still\nbe corrected)", "#eef4fc", BLUE),
-          ("Offer free slots\nfrom the database\n(never invented)", "#eef4fc", BLUE),
-          ("Route department\ndoctor > department\n> symptom (+ age)", "#eef4fc", BLUE),
-          ("Next missing slot?\ndept/doctor, date,\ntime, name, phone", "#eef4fc", BLUE)]
+steps2 = [("Reply in the user's\nscript; unknown\nMB-xxxx removed", "#eef4fc", BLUE),
+          ("confirm_pending\nwrites only if the\nnext message is 'yes'", "#e8f7f1", AQUA),
+          ("propose_*: code\nshows a fixed\nsummary to confirm", "#e8f7f1", AQUA),
+          ("Tools read the DB:\nsearch_slots (real\nslots only), lookup", "#eef4fc", BLUE),
+          ("Claude asks for what\nis missing or calls\na tool", "#f3eefc", "#7a5bd6")]
 x = 0.1
 for t, fc, ec in steps2:
     box(ax, x, 0.7, 1.75, 1.2, t, fc=fc, ec=ec, fs=7.5)
@@ -315,7 +315,7 @@ for t, fc, ec in steps2:
         arrow(ax, x, 1.3, x - 0.25, 1.3)
     x += 2.0
 arrow(ax, 9.0, 3.0, 9.0, 1.9)
-box(ax, 4.3, 4.45, 3.2, 0.45, "Emergency word -> stop task, advise Rescue 1122", fc="#fdecec", ec="#e34948", fs=7.5)
+box(ax, 4.3, 4.45, 3.2, 0.45, "Emergency word -> 1122 reply, no LLM call", fc="#fdecec", ec="#e34948", fs=7.5)
 arrow(ax, 6.9, 4.2, 6.6, 4.45)
 save(fig, "fig_dialogue_flow.png")
 print("figures written to", OUT)

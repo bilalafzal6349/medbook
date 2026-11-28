@@ -4,10 +4,15 @@ Everything the proposal lists for deployment: PostgreSQL storage, Redis session 
 appointment reminders, a staff view of the schedule, and a load test. SQLite and in-memory sessions are still the
 default when no server is configured, so the tests and the laptop demo in [`DEMO.md`](DEMO.md) work as before.
 
+**The chat needs a Claude key.** Claude Haiku 5.5 is the dialogue agent (`backend/llm_agent.py`), so the backend
+container needs `ANTHROPIC_API_KEY` from the root `.env` (Docker) or `backend/.env` (no Docker), and outbound HTTPS to
+`api.anthropic.com`. Without it the stack still starts and `/admin` works, but `/api/chat` answers 503. The `.env`
+files are git-ignored and excluded from the Docker build context, so the key is never baked into an image.
+
 ```
                        ┌──────────────┐  /api/*   ┌────────────────────────────┐
  patient browser ────▶ │  frontend    │ ────────▶ │ backend (FastAPI, uvicorn) │──▶ NLU: XLM-R or baseline
- staff browser  ─/admin│  Next.js     │           │ dialogue manager           │
+ staff browser  ─/admin│  Next.js     │           │ Claude Haiku agent ──────────────▶ api.anthropic.com
                        └──────────────┘           └───────┬─────────────┬──────┘
                                                           │             │
                                        sessions (pickled, │             │ departments, doctors, duty,
@@ -21,7 +26,7 @@ default when no server is configured, so the tests and the laptop demo in [`DEMO
 
 ```bash
 cd medbook
-cp .env.example .env          # change POSTGRES_PASSWORD and MEDBOOK_ADMIN_TOKEN
+cp .env.example .env          # set ANTHROPIC_API_KEY (required), change POSTGRES_PASSWORD and MEDBOOK_ADMIN_TOKEN
 docker compose up --build -d
 docker compose ps             # db, redis, backend, reminders, frontend all "healthy" / "running"
 ```
@@ -87,7 +92,7 @@ On Windows use `set NAME=value` instead of `export`.
 | `frontend/app/admin/` | Staff schedule page |
 | `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile`, `.env.example`, `.dockerignore` | Containers |
 | `loadtest/locustfile.py` | Load test |
-| `backend/tests/test_deploy.py` | 13 new tests: 7 also run against PostgreSQL and 1 needs Redis, when those are available (20 in total then) (the 71 original tests are unchanged and pass) |
+| `backend/tests/test_deploy.py` | Deployment tests: 7 also run against PostgreSQL and 1 needs Redis, when those are available. Sessions are tested with the Claude agent and a scripted fake LLM, so no key is needed |
 
 ### No double booking under concurrent access
 
@@ -164,6 +169,13 @@ whole conversation: booking in Roman Urdu (7 turns) or Urdu script (6 turns), a 
 cancel by booking number, or an emergency message. A patient waits 1 to 3 seconds between messages. A turn fails on any
 HTTP error, an empty reply, or an emergency message without the 1122 advice. When the run ends, the test reads every
 appointment and fails if any doctor has two booked appointments in one slot.
+
+**Read this before running it now that Claude is the agent.** Every chat message is now one or more paid Claude
+calls, so a 100-patient, 2-minute run would send thousands of requests (several dollars) and hit the API rate limit.
+The results below were measured before the switch, with the earlier rule-based dialogue manager, so they measure the
+server, database, Redis and booking locks, not Claude. With Claude, each turn also waits about 1 to 3 seconds for the
+API; that latency comes from Anthropic, not from this server. On a $5 budget, if you need a Claude number, run a tiny
+check only, for example `-u 3 -r 1 -t 30s` (about 30 to 60 messages, roughly $0.05 to $0.15).
 
 ```bash
 cd medbook/loadtest

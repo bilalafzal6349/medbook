@@ -30,7 +30,7 @@ type Appt = {
   ref: string; doctor: string; department: string; day: string; time: string;
   patient: string; phone: string; status: string; source: string;
 };
-type Health = { nlu_engine: string; dm?: string; llm_model?: string | null; voice: boolean; tts?: boolean; whisper_model?: string; now: string };
+type Health = { nlu_engine: string; dm?: string; dm_error?: string | null; llm_model?: string | null; voice: boolean; tts?: boolean; whisper_model?: string; now: string };
 
 const MAX_REC_S = 30;
 
@@ -116,7 +116,7 @@ export default function Home() {
     // keep trying until the backend is up (it may still be loading the model)
     let timer: ReturnType<typeof setTimeout>;
     const ping = () => api<Health>("/api/health")
-      .then((h) => { setHealth(h); setErr(""); loadAppts(); })
+      .then((h) => { setHealth(h); setErr(h.dm_error ? `Chat is off: ${h.dm_error}` : ""); loadAppts(); })
       .catch(() => { setErr("Backend not reachable on /api yet. Start it with: uvicorn main:app --port 8000"); timer = setTimeout(ping, 3000); });
     ping();
     api<Appt[]>("/api/appointments").then((a) => { setAppts(a); setSeen(new Set(a.map((x) => x.ref))); }).catch(() => {});
@@ -230,8 +230,9 @@ export default function Home() {
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             {health && <span className="badge">NLU: {health.nlu_engine}</span>}
-            {health?.dm && <span className="badge" title={health.llm_model || "rule-based dialogue manager"}>
-              DM: {health.dm === "llm" ? `LLM (${health.llm_model})` : "rules"}</span>}
+            {health?.dm && <span className={`badge ${health.dm === "llm" ? "" : "off"}`}
+              title={health.dm === "llm" ? "Claude agent with tool calling (llm_agent.py)" : "Set ANTHROPIC_API_KEY in backend/.env"}>
+              Agent: {health.dm === "llm" ? health.llm_model : "no API key"}</span>}
             {health && <span className={`badge ${health.voice ? "" : "off"}`}
               title={health.voice ? `Whisper ${health.whisper_model}` : "pip install faster-whisper on the backend"}>
               voice {health.voice ? "on" : "off"}</span>}
@@ -289,7 +290,7 @@ export default function Home() {
         </div>
         {tab === "nlu" ? (
           <div className="side">
-            {!n ? <p className="empty">Send a message to see what the model understood and what the dialogue manager decided.</p> : (
+            {!n ? <p className="empty">Send a message to see what XLM-R understood and which tools the Claude agent called.</p> : (
               <>
                 <h3>NLU ({n.engine}, {n.ms} ms)</h3>
                 <div className="kv">
@@ -313,7 +314,7 @@ export default function Home() {
                       {summarizeTool(c)}
                     </li>))}</ol>
                 </>)}
-                <h3>{last.mode === "llm" ? "Guards and decisions" : "Dialogue manager"}</h3>
+                <h3>Guards and decisions</h3>
                 {last.trace.length ? <ol className="trace">{last.trace.map((t, i) => <li key={i} dir="auto">{t}</li>)}</ol>
                   : <p className="empty">No decisions this turn.</p>}
                 <h3>Dialogue state</h3>

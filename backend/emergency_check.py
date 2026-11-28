@@ -1,6 +1,11 @@
 """Safety check: does the bot give the 1122 advice for every held-out emergency message, and how often
 does it give it for messages that are not emergencies (false alarms)?
 
+This tests the code-level safety layer of the Claude agent (llm_agent.py): an emergency keyword returns
+the fixed 1122 reply before the LLM is called. The check runs that layer with an LLM stub that only
+answers "not an emergency", so it is free (no API calls) and measures exactly what the code guarantees.
+Messages without a keyword would go on to Claude, whose own safety prompt is not counted here.
+
     python emergency_check.py        # uses whichever NLU engine the backend would load
 """
 import json
@@ -13,13 +18,33 @@ os.environ.setdefault("MEDBOOK_NOW", "2026-11-23T09:00")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from clinic_db import Clinic  # noqa: E402
-from dialogue import DialogueManager  # noqa: E402
+from llm_agent import LLMDialogueManager, Step  # noqa: E402
 from nlu import NLU  # noqa: E402
 
 data = HERE.parent / "data" / "dataset_v2"
 rows = [json.loads(l) for f in ("test.jsonl", "test_freeform.jsonl") for l in open(data / f, encoding="utf-8")]
 clinic = Clinic(Path(tempfile.mkdtemp()) / "e.db")
-dm = DialogueManager(NLU(clinic.doctors()), clinic)
+
+
+class NoEmergencyLLM:
+    """Stands in for Claude: always answers without the 1122 advice, so only the code layer can add it."""
+    name, model = "stub", "stub"
+
+    def chat(self, system, tools, messages):
+        t = '{"reply": "Ji, bataiye.", "task": "none", "awaiting": "other"}'
+        return Step(t, [], {"role": "assistant", "content": t}, {})
+
+    def user_message(self, text):
+        return {"role": "user", "content": text}
+
+    def assistant_text(self, text):
+        return {"role": "assistant", "content": text}
+
+    def tool_results(self, pairs):
+        return []
+
+
+dm = LLMDialogueManager(NLU(clinic.doctors()), clinic, NoEmergencyLLM())
 res = {}
 for name, sel in (("test", "template"), ("freeform", "freeform")):
     sub = [r for r in rows if (r["source"] == "freeform") == (sel == "freeform")]
@@ -30,6 +55,7 @@ for name, sel in (("test", "template"), ("freeform", "freeform")):
     res[name] = {"emergency_msgs": len(emg), "recall": round(hit / len(emg), 3),
                  "other_msgs": len(other), "false_alarm_rate": round(fa / len(other), 3)}
 res["engine"] = dm.nlu.engine_name
+res["layer"] = "code-level safety layer of llm_agent.py (keyword stop + XLM-R emergency intent), LLM stubbed"
 print(json.dumps(res, indent=2))
-out = HERE.parent / "results" / "dialogue_sim" / f"emergency_{dm.nlu.engine_name}.json"
+out = HERE.parent / "results" / "dialogue_sim" / f"emergency_{dm.nlu.engine_name}_agent.json"
 out.write_text(json.dumps(res, indent=2))

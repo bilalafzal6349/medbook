@@ -194,7 +194,7 @@ class NLUScorer:
 
     def __call__(self, text):
         """(intent, department) the way the dialogue manager would decide them."""
-        from dialogue import department_from_name
+        from guards import department_from_name
         from routing import route
         if not text:
             return "none", "none"

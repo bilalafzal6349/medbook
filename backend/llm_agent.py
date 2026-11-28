@@ -11,17 +11,19 @@ Pipeline for every user message
            still free in the database. The LLM never types a doctor/day/time to book.
          - Confirmation: book / cancel / reschedule happen in two steps. propose_* checks the request
            and the system shows the user a fixed summary; confirm_pending writes it only if the
-           user's very next message is a "yes" (checked in code with the same yes/no rules as the
-           rule-based manager, plus the XLM-R "confirm" intent).
+           user's very next message is a "yes" (checked in code by guards.YES_RE / NO_RE plus the
+           XLM-R "confirm" intent).
          - Booking numbers: any MB-xxxx in the LLM's reply that is not in the database is removed.
          - The database keeps its own guards (row lock + UNIQUE index on doctor/day/time).
 
-Switch (see make_dialogue_manager)
-    MEDBOOK_DM=auto (default)  LLM if an API key is configured, else the rule-based manager
-    MEDBOOK_DM=llm | rules     force one
-    MEDBOOK_LLM_PROVIDER=anthropic (default, model claude-haiku-5-5, needs ANTHROPIC_API_KEY)
-    MEDBOOK_LLM_PROVIDER=openai  any OpenAI-compatible server: Gemini, Groq, local Ollama, ...
-                                 needs MEDBOOK_LLM_BASE_URL, MEDBOOK_LLM_MODEL (+ MEDBOOK_LLM_API_KEY)
+This is the only dialogue manager (main.py, chat_cli.py, simulate.py). There is no rule-based fallback:
+without a key, make_dialogue_manager raises LLMNotConfigured and the API answers 503 with setup steps.
+
+Settings (backend/.env, loaded by local_env.py)
+    ANTHROPIC_API_KEY=sk-ant-...   required
+    MEDBOOK_LLM_MODEL=claude-haiku-5-5 (default)   MEDBOOK_LLM_EFFORT=low (default)
+    Optional, not used by default: MEDBOOK_LLM_PROVIDER=openai for an OpenAI-compatible server
+    (Gemini, Groq, local Ollama) with MEDBOOK_LLM_BASE_URL, MEDBOOK_LLM_MODEL, MEDBOOK_LLM_API_KEY.
 """
 import json
 import os
@@ -31,7 +33,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from clinic_db import normalize_phone, normalize_ref, now_pkt, valid_phone
-from dialogue import NO_RE, ROUTE_CONF_MIN, YES_RE, DialogueManager
+from guards import NO_RE, ROUTE_CONF_MIN, YES_RE
 from nlu import ROUTING_INTENTS
 from normalize import parse_date, parse_time
 from replies import CLINIC_FACTS, STATUS, WEEKDAY_NAMES, detect_lang, fmt_date, fmt_days, fmt_time, say
@@ -283,20 +285,21 @@ def llm_configured():
     return bool(os.environ.get("MEDBOOK_LLM_BASE_URL") and os.environ.get("MEDBOOK_LLM_MODEL"))
 
 
+SETUP_HELP = ("No LLM key configured, so MedBook cannot chat. Put your Anthropic key in backend/.env as\n"
+              "    ANTHROPIC_API_KEY=sk-ant-...\n"
+              "then restart the backend. Check it with: python check_llm.py")
+
+
+class LLMNotConfigured(RuntimeError):
+    pass
+
+
 def make_dialogue_manager(nlu, clinic, sessions=None):
-    """The LLM manager when MEDBOOK_DM=llm, or =auto (default) with a key set; otherwise the rule manager."""
-    mode = os.environ.get("MEDBOOK_DM", "auto").lower()
-    if mode == "llm" or (mode == "auto" and llm_configured()):
-        try:
-            dm = LLMDialogueManager(nlu, clinic, make_provider(), sessions=sessions)
-            print(f"[dm] LLM dialogue manager ({dm.provider.name}, {dm.provider.model})", flush=True)
-            return dm
-        except Exception as e:   # SDK not installed, missing setting, ...
-            if mode == "llm":
-                raise
-            print(f"[dm] LLM not usable ({e!r}); using the rule-based manager", flush=True)
-    dm = DialogueManager(nlu, clinic, sessions)
-    dm.mode = "rules"
+    """The Claude Haiku dialogue manager. Raises LLMNotConfigured when no key is set (no silent fallback)."""
+    if not llm_configured():
+        raise LLMNotConfigured(SETUP_HELP)
+    dm = LLMDialogueManager(nlu, clinic, make_provider(), sessions=sessions)
+    print(f"[dm] LLM dialogue manager ({dm.provider.name}, {dm.provider.model})", flush=True)
     return dm
 
 

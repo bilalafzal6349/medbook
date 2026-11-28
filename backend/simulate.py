@@ -1,4 +1,4 @@
-"""Simulated-user evaluation of the whole system (NLU + dialogue manager + database).
+"""Simulated-user evaluation of the whole system (XLM-R NLU + Claude Haiku agent + database).
 
 A scripted user with a goal (book / cancel / reschedule) talks to the bot. The opening message is a
 real row from the held-out test split (templates never seen in training), or from the free-form set
@@ -14,9 +14,12 @@ Success is checked in the database, not in the bot's words:
     cancel      the goal booking is cancelled
     reschedule  the goal booking moved to another day/time
 
-    python simulate.py --n 300                 # writes ../results/dialogue_sim/<engine>.json
-    python simulate.py --n 300 --dm llm        # same users, LLM dialogue manager (llm_agent.py), needs an API key
-                                               # writes <engine>_llm.json with token counts and cost
+    python simulate.py --n 30                  # the Claude Haiku agent (the real system), needs backend/.env key
+                                               # writes <engine>_llm.json with token counts and cost in USD
+    python simulate.py --n 30 --max_usd 0.50   # stops early once the run has spent 50 cents (default $1)
+
+Budget: one simulated dialogue is about 4-6 user turns and 8-12 Haiku calls, roughly $0.003-0.01 on
+Haiku 5.5. 30 dialogues cost about $0.10-0.30; 100 dialogues about $0.30-1. The exact cost is printed.
 """
 import argparse
 import json
@@ -32,9 +35,9 @@ os.environ.setdefault("MEDBOOK_NOW", "2026-11-23T09:00")
 os.environ["MEDBOOK_DB"] = str(Path(tempfile.mkdtemp()) / "sim.db")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import local_env  # noqa: E402,F401  (loads backend/.env)
 
 from clinic_db import SEED_BOOKINGS, Clinic  # noqa: E402
-from dialogue import DialogueManager  # noqa: E402
 from nlu import NLU  # noqa: E402
 
 MAX_TURNS = 14
@@ -80,9 +83,9 @@ def with_ref(row, ref):
     return t
 
 
-def run_one(rng, nlu, pool, openers, task, script, make_dm=None):
+def run_one(rng, nlu, pool, openers, task, script, make_dm):
     clinic = Clinic(Path(tempfile.mkdtemp()) / "c.db")
-    dm = make_dm(nlu, clinic) if make_dm else DialogueManager(nlu, clinic)
+    dm = make_dm(nlu, clinic)
     ref = rng.choice(SEED_BOOKINGS)[0]
     before = clinic.appointment(ref)
     sid = "sim"
@@ -146,13 +149,26 @@ def run_one(rng, nlu, pool, openers, task, script, make_dm=None):
             "invented_refs": invented, "gold_dept": gold_dept, "log": log}
 
 
+def usage_total(res):
+    u = Counter()
+    for r in res:
+        u.update(r["usage"] or {})
+    return u
+
+
+def cost_usd(res, price_in, price_out):
+    u = usage_total(res)
+    tin = u["input"] + u["cache_read"] * 0.1 + u["cache_write"] * 1.25   # cache reads 10%, writes 125%
+    return (tin * price_in + u["output"] * price_out) / 1e6
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, default=300)
+    ap.add_argument("--n", type=int, default=30, help="dialogues (each costs about $0.003-0.01)")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--freeform", action="store_true", help="take booking openers from the free-form set")
     ap.add_argument("--out", default=str(HERE.parent / "results" / "dialogue_sim"))
-    ap.add_argument("--dm", choices=["rules", "llm"], default="rules", help="dialogue manager to test")
+    ap.add_argument("--max_usd", type=float, default=1.0, help="stop the LLM run once it has cost this much")
     ap.add_argument("--price_in", type=float, default=0.10, help="USD per 1M input tokens (Haiku 5.5)")
     ap.add_argument("--price_out", type=float, default=0.50, help="USD per 1M output tokens (Haiku 5.5)")
     a = ap.parse_args()
@@ -162,20 +178,26 @@ def main():
     pool = Pool(load(data / "test.jsonl"), backup=[Pool(load(data / "val.jsonl")), Pool(load(data / "train.jsonl"))])
     openers = Pool(load(data / "test_freeform.jsonl")) if a.freeform else Pool(load(data / "test.jsonl"))
     nlu = NLU(Clinic(Path(tempfile.mkdtemp()) / "x.db").doctors())
-    make_dm = None
-    if a.dm == "llm":
-        from llm_agent import LLMDialogueManager, make_provider
-        provider = make_provider()
-        make_dm = lambda n, c: LLMDialogueManager(n, c, provider)   # noqa: E731
+    from llm_agent import SETUP_HELP, LLMDialogueManager, llm_configured, make_provider
+    if not llm_configured():
+        sys.exit(SETUP_HELP)
+    provider = make_provider()
+    make_dm = lambda n, c: LLMDialogueManager(n, c, provider)   # noqa: E731
+    print(f"Running {a.n} dialogues on {provider.model}; estimated ${0.003 * a.n:.2f}-${0.01 * a.n:.2f}, "
+          f"hard stop at ${a.max_usd:.2f}", flush=True)
     rng = random.Random(a.seed)
     res = []
     for i in range(a.n):
         task = rng.choices(["book", "cancel", "reschedule"], weights=[70, 15, 15])[0]
         script = rng.choice(["roman", "roman", "urdu", "mixed"])
         res.append(run_one(rng, nlu, pool, openers, task, script, make_dm))
-        if a.dm == "llm":
-            print(f"[{i + 1}/{a.n}] {task} {script}: {'ok' if res[-1]['ok'] else 'FAIL'} in {res[-1]['turns']} turns",
-                  flush=True)
+        spent = cost_usd(res, a.price_in, a.price_out)
+        print(f"[{i + 1}/{a.n}] {task} {script}: {'ok' if res[-1]['ok'] else 'FAIL'} in {res[-1]['turns']} turns"
+              f"   spent so far ${spent:.4f}", flush=True)
+        if spent >= a.max_usd:
+            print(f"budget of ${a.max_usd:.2f} reached, stopping after {i + 1} dialogues", flush=True)
+            break
+    a.n = len(res)
 
     def summ(rows):
         return {"n": len(rows), "success": round(sum(r["ok"] for r in rows) / len(rows), 3) if rows else None,
@@ -191,20 +213,16 @@ def main():
               "invented_booking_numbers": sum(len(r["invented_refs"]) for r in res),
               "turn_ms_median": sorted(e["ms"] for r in res for e in r["log"])[sum(len(r["log"]) for r in res) // 2],
               "failure_last_awaiting": Counter(r["log"][-1]["awaiting"] or "none" for r in res if not r["ok"]).most_common()}
-    if a.dm == "llm":
-        u = Counter()
-        for r in res:
-            u.update(r["usage"] or {})
-        tin = u["input"] + u["cache_read"] * 0.1 + u["cache_write"] * 1.25   # cache reads 10%, writes 125%
-        report["dm"] = "llm"
-        report["llm_model"] = provider.model
-        report["llm_usage"] = dict(u)
-        report["llm_calls_per_dialogue"] = round(u["llm_calls"] / a.n, 1)
-        report["cost_usd"] = round((tin * a.price_in + u["output"] * a.price_out) / 1e6, 4)
-        report["cost_usd_per_1000_dialogues"] = round(report["cost_usd"] * 1000 / a.n, 2)
+    u = usage_total(res)
+    report["dm"] = "llm"
+    report["llm_model"] = provider.model
+    report["llm_usage"] = dict(u)
+    report["llm_calls_per_dialogue"] = round(u["llm_calls"] / a.n, 1)
+    report["cost_usd"] = round(cost_usd(res, a.price_in, a.price_out), 4)
+    report["cost_usd_per_1000_dialogues"] = round(report["cost_usd"] * 1000 / a.n, 2)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    name = f"{nlu.engine_name}{'_llm' if a.dm == 'llm' else ''}{'_freeform' if a.freeform else ''}"
+    name = f"{nlu.engine_name}_llm{'_freeform' if a.freeform else ''}"
     (out / f"{name}.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
     with open(out / f"{name}_failures.jsonl", "w", encoding="utf-8") as f:
         for r in res:
