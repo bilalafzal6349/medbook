@@ -5,7 +5,6 @@ const F = "docs/report_figures/";
 module.exports = {
   meta: {
     students: [["Muhammad Bilal Afzal", "6349-BSAI-23"], ["Rubab Rafique", "6307-BSAI-23"], ["Rida Irfan", "6309-BSAI-23"]],
-    date: "[[Month and year of submission]]",
   },
 
   declaration: [

@@ -183,8 +183,7 @@ function titlePage() {
     c("**Sir M. Hafeez**", 24, { after: 60 }),
     c("Lecturer, Department of Artificial Intelligence", 22, { after: 700 }),
     c("A report submitted in partial fulfilment of the requirements for the degree of", 22, { after: 60 }),
-    c("Bachelor of Science in Artificial Intelligence", 24, { bold: true, after: 400 }),
-    c(C.meta.date, 22),
+    c("Bachelor of Science in Artificial Intelligence", 24, { bold: true }),
   ];
 }
 
