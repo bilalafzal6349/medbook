@@ -1,7 +1,10 @@
 # MedBook dataset v2
 
-> **Chatbot demo** (FastAPI backend, dialogue manager, SQLite schedule, Next.js UI, optional Whisper voice):
-> see [`DEMO.md`](DEMO.md) for how to run it, the mid-evaluation script and the dialogue-level results.
+> **Chatbot** (FastAPI backend, Next.js UI, SQLite/PostgreSQL schedule, optional Whisper voice): **Claude Haiku 5.5
+> is the dialogue agent.** It runs every conversation and reads/writes the schedule only through tool calls
+> (search slots, look up, book, cancel, reschedule), with XLM-R hints and code-level safety guards
+> (`backend/llm_agent.py`). It needs `ANTHROPIC_API_KEY` in `backend/.env`; without it the chat answers 503 with
+> setup steps. See [`DEMO.md`](DEMO.md) to run it. Project overview for Claude Code: [`CLAUDE.md`](CLAUDE.md).
 > **Deployment** (PostgreSQL, Redis sessions, Docker Compose, SMS reminders, staff schedule page, load test): see [`DEPLOY.md`](DEPLOY.md).
 
 Code-switched Urdu/English clinic messages, labelled for intent, slots (BIO) and department.
