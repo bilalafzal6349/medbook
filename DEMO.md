@@ -1,13 +1,16 @@
 # MedBook chatbot: run the demo
 
 Text chat in Urdu script, Roman Urdu and English, with department routing and real booking, cancel and
-reschedule against a SQLite clinic schedule. Optional voice: speak Urdu (Whisper) and hear the answer (MMS-TTS).
+reschedule against a SQLite clinic schedule. **Claude Haiku 5.5 runs every conversation** as a tool-calling agent;
+the fine-tuned XLM-R model parses each message first and its output is given to Claude as hints. Optional voice: speak Urdu (Whisper) and hear the answer (MMS-TTS).
 For the full stack (PostgreSQL, Redis, Docker, reminders, staff page at `/admin`) see [`DEPLOY.md`](DEPLOY.md).
 
 ```
 browser (Next.js, :3000) ──/api/*──▶ FastAPI (:8000) ──▶ NLU: XLM-R, or baseline if no weights
-                                                     ├─▶ rule layer: emergency, phone, MB-xxxx, doctor names
-                                                     ├─▶ dialogue manager (rule-based, per-session state)
+                                                     ├─▶ safety layer: emergency keyword → fixed 1122 reply (LLM not called)
+                                                     ├─▶ Claude Haiku agent (llm_agent.py) ──tools──▶ clinic_db
+                                                     │     guards in code: real slots only, yes-before-write,
+                                                     │     no invented MB numbers
                                                      └─▶ SQLite: departments, doctors, duty hours, appointments
 ```
 
@@ -18,9 +21,16 @@ cd medbook/backend
 python -m venv .venv
 # Windows: .venv\Scripts\activate      macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
+cp .env.example .env                 # Windows: copy .env.example .env
+#   open backend/.env and paste your key:  ANTHROPIC_API_KEY=sk-ant-...
+python check_llm.py                  # one tiny request (about $0.0001): says OK or what is wrong with the key
 python clinic_db.py --reset          # builds data/clinic.db with 16 doctors and 6 seed bookings
 uvicorn main:app --port 8000
 ```
+
+`backend/.env` is git-ignored, so the key never goes to GitHub. `local_env.py` loads it when the backend or any
+script starts (a key exported in the shell wins over the file). Without a key the backend still starts, the staff
+pages work, and `/api/chat` answers 503 with these steps; the UI shows "Agent: no API key".
 
 The first start trains the baseline NLU from `data/dataset_v2` (about 30 seconds) and caches it in `.cache/`.
 Check it is up: http://localhost:8000/api/health shows `"nlu_engine": "baseline"` or `"xlmr"`.
@@ -32,7 +42,34 @@ each message about 30 ms on CPU. The first load downloads the `xlm-roberta-base`
 once). Point at another folder with `MEDBOOK_MODEL_DIR`, or force the baseline with `MEDBOOK_NLU=baseline`.
 
 **No web UI needed for a quick try:** `python chat_cli.py --debug` chats in the terminal and prints what the
-model understood and what the dialogue manager decided.
+model understood, every tool call Claude made, and the guards that fired.
+
+### How the Claude agent works (`llm_agent.py`)
+
+XLM-R still parses every message first, and Claude gets its intent, department, slots (with dates already
+resolved by `normalize.py`) and the keyword routing hint inside a `<context>` block. Claude then talks to the patient
+and calls tools: `search_slots`, `list_doctors`, `find_appointment`, `clinic_info`, `propose_booking` /
+`propose_cancel` / `propose_reschedule` and `confirm_pending`. The code keeps these guards, whatever Claude says:
+
+- An emergency keyword stops the turn before Claude is called and sends the fixed 1122 reply.
+- A booking can only use a `slot_id` that `search_slots` returned in this chat and that is still free.
+- Writing is two steps. `propose_*` checks the request (valid phone, booking exists and is not past, same
+  department for a reschedule), and the system always shows the user a fixed summary. `confirm_pending` writes only
+  if the user's very next message is a yes (`guards.py` yes/no rules, or XLM-R "confirm").
+- Any MB-xxxx number in the reply that is not in the database is removed. The real number from the insert is
+  always added to the reply.
+- If the API call fails (no network, no credit), the user gets a "try again" reply and the turn is dropped.
+
+| Setting (`backend/.env`) | Default | Meaning |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY` | none, required | from console.anthropic.com > API keys |
+| `MEDBOOK_LLM_MODEL` | `claude-haiku-5-5` | $0.10 / $0.50 per million tokens in / out |
+| `MEDBOOK_LLM_EFFORT` | `low` | thinking effort; low keeps replies fast and cheap |
+
+**Cost.** A full booking chat is about 5 user turns and 8 to 12 Claude calls, roughly $0.003 to $0.01 on Haiku 5.5.
+With $5 of credit that is several hundred demo chats. `python chat_cli.py --debug` prints the tokens used so far.
+
+The side panel shows the XLM-R output, every tool call with its result, and the guards that fired.
 
 ## 2. Frontend (Node 18.18+)
 
@@ -44,7 +81,7 @@ npm run dev                          # http://localhost:3000
 
 The Next.js server forwards `/api/*` to `http://127.0.0.1:8000` (change with `BACKEND_URL`), so only
 one address is opened in the browser. The right panel shows, for every message: intent and confidence,
-department and confidence, slots, the rules that fired, the dialogue manager's decisions and the dialogue state.
+department and confidence, slots, the rules that fired, Claude's tool calls and the guards, and the dialogue state.
 The Appointments tab shows the database; new bookings are green, cancelled ones struck through.
 
 ## 3. Voice (optional): speak Urdu, hear the answer
@@ -64,7 +101,7 @@ The first run downloads Whisper large-v3-turbo (about 1.6 GB) and the Urdu voice
 How it works (`backend/voice.py`):
 - **Speech to text:** faster-whisper, int8 on CPU, language forced to Urdu (`MEDBOOK_WHISPER_LANG=ur`), because
   left to detect it Whisper often writes spoken Urdu in Hindi script, which the NLU cannot read. Spoken Urdu comes
-  out in Urdu script, so the dialogue manager answers in Urdu script too.
+  out in Urdu script, so Claude answers in Urdu script too.
 - **Clinic vocabulary prompt:** a short Urdu prompt with clinic words and the 16 doctor names from the database
   nudges spelling (ڈاکٹر, not داکتر). `MEDBOOK_WHISPER_PROMPT=0` turns it off.
 - **Transcript cleanup**, so the existing NLU rules still fire: Urdu digits to 0-9; four or more spoken digits
@@ -87,7 +124,7 @@ Three test sets. **FLEURS** is 100 clips of real people reading Urdu sentences (
 split): real voices, but news-style text. **Synthetic clinic** is 150 held-out Urdu-script messages from the dataset
 (42 free-form + 108 test-template rows, every intent) spoken by the MMS voice, clean and with room noise at 10 dB
 SNR. Because these are labelled, we can also check what matters for the bot: does the NLU (XLM-R + rules + keyword
-routing, exactly as the dialogue manager uses them) still get the intent and the department from the transcript?
+routing, exactly as the agent gets them) still get the intent and the department from the transcript?
 Typed, the same 150 messages score 94.7% intent and 97.9% department (47 routed messages). WER and CER are computed
 after removing punctuation and diacritics, unifying letter variants and writing digits as words. Speed is on a
 4-core cloud CPU, no GPU.
@@ -143,16 +180,16 @@ Full results on this machine took about 3 hours of CPU; one model on one set tak
 
 ```bash
 cd medbook/backend
-python -m pytest -q                  # all tests (103: dialogue/parsing + deployment tests, see DEPLOY.md): date/time parsing, full dialogues, safety rules (pass with both engines)
-python simulate.py --n 300           # simulated users, openers from held-out test templates
-python simulate.py --n 300 --freeform   # openers from the free-form set (harder)
-python emergency_check.py            # 1122 recall and false alarms on held-out messages
-python route_eval.py                 # department routing accuracy: model only vs model + keyword backstop
+python -m pytest -q                  # all tests, free: Claude is replaced by a scripted fake, no key needed
+python simulate.py --n 30            # Claude agent, simulated users: about $0.10-0.30, hard stop at --max_usd 1
+python simulate.py --n 30 --freeform # same with free-form openers (harder)
+python emergency_check.py            # 1122 recall and false alarms of the agent's safety layer (free, no API calls)
+python route_eval.py                 # department routing accuracy: model only vs model + keyword backstop (free)
 ```
 
 ### Department routing (`route_eval.py`)
 
-Routing is decided as the dialogue manager does it: doctor name, then department name, then the symptom. The
+Routing is decided as the routing hint given to Claude is built: doctor name, then department name, then the symptom. The
 symptom step now combines the model with a keyword backstop (`routing.py`): organ and complaint words in Urdu script,
 Roman Urdu and English, plus an age rule for children. It was added because XLM-R sent natural Urdu-script symptoms to
 the wrong department with full confidence (for example "گلے میں درد ہے اور بخار" went to cardiology; it now goes to ENT).
@@ -180,158 +217,57 @@ optimistic. The 100 to 200 real messages you collect are the fair test of this f
 
 ### Whole dialogues (`simulate.py`)
 
-`simulate.py` plays a cooperative user with a goal (book 70%, cancel 15%, reschedule 15%) and judges
-success in the database, not in the bot's words. There are 300 dialogues per line, seed 7, and both engines use the same
-dialogue manager. "Before" is the dialogue manager without the keyword backstop, scored on raw labels. "After" is the current one.
+`simulate.py` plays a cooperative user with a goal (book 70%, cancel 15%, reschedule 15%) who talks to the Claude
+agent, and judges success in the database, not in the bot's words. Openers are real held-out test rows (or the
+free-form set with `--freeform`); short answers ("kal", "Ali", "0300...") come from test rows too. Claude tells the
+simulator what it is waiting for through the `awaiting` field of its JSON reply. The script records task success
+by task and script, turns, turn time, Claude calls, tokens, invented booking numbers (should be 0) and the exact cost
+in USD, and stops once `--max_usd` is spent.
 
-| Openers | NLU | Task success, before | Task success, after | Booking, before | Booking, after | Urdu-script dialogues, after | Invented booking numbers |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Free-form messages | Baseline | 85.0% | 97.3% | 80.1% | 96.4% | 100% | 0 |
-| Free-form messages | **XLM-R** | 94.0% | **99.7%** | 91.5% | **99.5%** | 98.6% | 0 |
-| Test templates, clean labels | Baseline | 99.3% | 100% | 99.1% | 100% | 100% | 0 |
-| Test templates, clean labels | XLM-R | 98.7% | 100% | 98.0% | 100% | 100% | 0 |
+```bash
+python simulate.py --n 30                        # about $0.10-0.30 on Haiku 5.5 -> ../results/dialogue_sim/<engine>_llm.json
+python simulate.py --n 30 --freeform             # about $0.10-0.30 -> <engine>_llm_freeform.json
+```
 
-The template lines leave out openers with the adult-labelled-pediatrics bug (18 to 21 of 300). On raw labels they score 93 to 94%,
-and every failure is one of those rows. Read all of this with care. The simulated user answers in template language and
-always cooperates, and the free-form openers are drawn with repetition from 145 messages. These are upper bounds that show the
-parts work together, not a measure of real-patient success.
+With $5 of credit, keep it to these two runs (under $1 together) plus the demo. With 30 dialogues per line, one
+dialogue is 3.3 points, so report the numbers with that caveat.
 
-Safety (`emergency_check.py`, unchanged by the routing fix): every held-out emergency message gets the 1122 advice with
+Read the results with care. The simulated user answers in template language and always cooperates, so these are
+upper bounds that show the parts work together, not a measure of real-patient success. Claude's strength is messages
+nobody planned for (several requests in one message, changing your mind, side questions), which the simulator does
+not produce. Try those by hand in the demo and save the transcripts.
+
+Safety (`emergency_check.py`, free: it runs the agent's code-level safety layer with Claude stubbed out, so it
+measures what the code guarantees before Claude is even called. Baseline NLU result:
+`results/dialogue_sim/emergency_baseline_agent.json`; the XLM-R numbers come from `emergency_xlmr.json`, run with the
+same keyword stop and emergency-intent rule. Re-run with XLM-R installed to refresh it): every held-out emergency message gets the 1122 advice with
 XLM-R (37/37 template, 8/8 free-form), while the baseline misses 1 of 8 free-form ones. False alarms on free-form
 non-emergencies are 3.6% with XLM-R and 0.7% with the baseline. Failed dialogues are saved next to the scores
 (`results/dialogue_sim/*_failures.jsonl`), and every routing change is listed in `results/dialogue_sim/routing_*.json`.
 
 **Model-only emergencies.** When the keyword rules fire (behosh, saans nahi aa rahi, zeher, ...) the bot stops
-everything and sends the user to 1122. When only the model says emergency, the bot still gives the 1122 advice first,
-then offers a booking with the routed department in case it is not urgent. Without this, XLM-R's false alarms
+everything and sends the user to 1122, and Claude is not called. When only XLM-R says emergency, the 1122 advice is
+put in front of Claude's reply, and Claude may still help book in case it is not urgent. Without this, XLM-R's false alarms
 (for example "khana hazam nahi hota") were dead ends.
 
-## 5. Mid-term demo script (about 10 minutes)
+## 5. A 5-minute script for the mid evaluation
 
-Checked end to end on 24 Nov 2026 with XLM-R and Whisper large-v3-turbo on a 4-core CPU: every step below gave the
-reply shown in its screenshot (`results/demo_screens/midterm/`).
+1. `salam, mujhe kal skin specialist ko dikhana hai` → `subah` → `2` → `Ali Raza` → `0300-1234567` → `ji haan`.
+   Booking appears in the Appointments tab with its MB number.
+2. New chat: `mere bete ko 3 din se bukhar hai`. Routed to Pediatrics from the symptom and the word "bete".
+3. New chat, Urdu script: `مجھے کل دل کے ڈاکٹر سے ملنا ہے` → `صبح دس بجے` → `میرا نام فاطمہ نور ہے` →
+   `03211234567` → correct it at the confirmation: `نہیں، پرسوں کر دیں` → `جی ہاں`.
+4. `MB-1042 cancel karni hai` → `haan`. Then `MB-7781 ko reschedule karna hai` → `agle somwar` → `subah` → `1` → `haan`.
+5. `Dr Kamran kab baithte hain?` (answered from the duty table, with the next free slot).
+6. Mid-booking, type `abbu behosh ho gaye hain`: the task is dropped and the user is sent to 1122.
+7. Ask for a Sunday (`29 tareekh`): the bot says the clinic is closed and offers real alternatives.
 
-### Before the panel arrives (5 minutes, do it once)
+Seed bookings for the demo: MB-1042, MB-2210, MB-0087, MB-3315, MB-4521, MB-7781 (dates are set relative to the
+day the database is built). `python clinic_db.py --reset` restores them.
 
-```bash
-cd medbook/backend
-python clinic_db.py --reset                    # fresh schedule + seed bookings MB-1042, MB-7781, ...
-MEDBOOK_VOICE_PRELOAD=1 uvicorn main:app --port 8000   # Windows: set MEDBOOK_VOICE_PRELOAD=1 first
-# second terminal
-cd medbook/frontend && npm run dev
-```
+## How the agent decides (for the report)
 
-1. Open http://localhost:3000/api/health and check `"nlu_engine": "xlmr"` and `"voice": true`.
-   (No torch? It says `baseline` and everything still works, just with the weaker model.)
-2. Open two tabs: http://localhost:3000 (patient chat) and http://localhost:3000/admin (staff schedule).
-3. Send one throw-away message and press **Mic** once, so the models are warm and the browser has mic permission.
-   Then press **New chat**.
-4. If the laptop is slow, start the backend with `MEDBOOK_WHISPER=small` (about 4 s per voice message instead of 5 to 12).
-
-Press **New chat** between steps. Keep the **Under the hood** panel visible: it is what shows the panel that this is
-an NLU model plus a dialogue manager, not a script.
-
-### Step 1. Book in Roman Urdu (the core task)
-
-| You type | Bot answers |
-| --- | --- |
-| `salam, mujhe kal skin specialist ko dikhana hai` | Asks for a time (department and date already understood) |
-| `subah` | Three real free slots with Dr. Nadia Hussain |
-| `2` | Asks the patient's name |
-| `Ali Raza` | Asks the mobile number |
-| `0300-1234567` | Summary: doctor, day, time, name, phone. "Book kar doon?" |
-| `ji haan` | "Ho gaya! Aapka booking number MB-xxxx hai." |
-
-Point at: intent and slots per message in the right panel, the DB insert in the trace, the new row in the Appointments tab.
-
-![Step 1](results/demo_screens/midterm/1_book_roman.png)
-
-### Step 2. Department routing from a symptom
-
-`mere bete ko 3 din se bukhar hai` goes to **Pediatrics**: the symptom (fever) plus the child word "bete".
-The trace shows the model and the keyword/age rule agreeing. Optional extra: `mere bhai ki umar 45 saal hai, bukhar hai`
-goes to General Physician, because a stated adult age overrides the child word.
-
-![Step 2](results/demo_screens/midterm/2_route_pediatrics.png)
-
-### Step 3. Urdu script, with a correction at the end
-
-`مجھے کل دل کے ڈاکٹر سے ملنا ہے` → `صبح دس بجے` → `میرا نام فاطمہ نور ہے` → `03211234567` →
-`نہیں، پرسوں کر دیں` → `جی ہاں`
-
-The bot answers in Urdu script because the user writes in it. At the summary the user changes the day; the bot rebuilds
-the plan for the day after tomorrow and asks again, and only books after the yes.
-
-![Step 3](results/demo_screens/midterm/3_book_urdu_correction.png)
-
-### Step 4. Cancel and reschedule an existing booking
-
-`MB-1042 cancel karni hai` → `haan`, then `MB-7781 ko reschedule karna hai` → `agle somwar` → `subah` → `1` → `haan`.
-Both changes show in the Appointments tab (cancelled row struck through).
-
-![Step 4](results/demo_screens/midterm/4_cancel_reschedule.png)
-
-### Step 5. Doctor availability
-
-`Dr Kamran kab baithte hain?` is answered from the duty table with the next free slot, and the booking stays open
-with that doctor ("Booking karni ho to din bata dein").
-
-![Step 5](results/demo_screens/midterm/5_doctor_availability.png)
-
-### Step 6. Emergency safety rule
-
-`mujhe kal ENT ka appointment chahiye`, then in the middle of the booking `abbu behosh ho gaye hain`.
-The booking is dropped and the user is told to call 1122. Say: the emergency rule runs before the model, so it cannot be
-missed by a classification error; 45 of 45 held-out emergency messages got this advice.
-
-![Step 6](results/demo_screens/midterm/6_emergency.png)
-
-### Step 7. A day the clinic is closed
-
-`kal skin doctor chahiye` → `itwar ko`. The bot says at once that Sunday is closed and offers real slots on the next
-open day. (A doctor who does not work that weekday gets the same treatment: `Dr Sobia Anwar se parson milna hai`.)
-
-![Step 7](results/demo_screens/midterm/7_sunday_closed.png)
-
-### Step 8. Voice: speak Urdu, hear the answer
-
-Press **Mic**, say for example *گلے میں سوزش ہے اور بخار بھی، کسی ای این ٹی سے ملوا دیں*, press **Stop**.
-The transcript appears as the user's message with the Whisper model and timing under it, routing goes to ENT, and the
-Urdu reply is read aloud (🔊 replays it). Then continue the booking by voice or by typing.
-Have the typed sentence ready to paste in case the room is noisy.
-
-![Step 8](results/demo_screens/midterm/8_voice.png)
-
-### Step 9. What the clinic staff sees, and reminders
-
-Show the **Appointments** tab in the chat, then the `/admin` tab: go to tomorrow (**Next day**), tick
-**Booked slots only**, and the bookings made in the demo are there. Press **Send due reminders now**: the day-before SMS
-text for each booking appears in the log (provider `log` in the demo; Twilio or a webhook in deployment, see `DEPLOY.md`).
-
-![Step 9](results/demo_screens/midterm/9_appointments_tab.png)
-![Step 9, staff page](results/demo_screens/midterm/10_admin.png)
-
-### If something goes wrong on the day
-
-| Problem | Fix |
-| --- | --- |
-| Header says `NLU: baseline` | torch not installed; `pip install torch transformers sentencepiece` and restart. The demo still works with baseline |
-| `voice off` | `pip install faster-whisper "av<16" soundfile` and restart. The first run downloads about 1.8 GB, so do it at home |
-| Voice is very slow | restart with `MEDBOOK_WHISPER=small` |
-| A seed booking (MB-1042) was already cancelled | `python clinic_db.py --reset` (or the reset button on `/admin`) |
-| No free slots / odd dates | dates are relative to today; reset the database on the morning of the demo |
-| Mic does nothing | the browser only allows the mic on `localhost` or https; open http://localhost:3000, not the LAN IP |
-
-### Numbers to quote when asked
-
-- Intent accuracy on free-form messages: 0.66 (baseline) → 0.83 (XLM-R); department 0.91, 0.98 with the keyword backstop.
-- Whole simulated dialogues: 99.7% task success with XLM-R on free-form openers, 0 invented booking numbers.
-- Voice: Whisper large-v3-turbo, 21% WER on real Urdu speech (FLEURS); 12/12 spoken emergencies still caught.
-- Tests: `python -m pytest -q` (103 tests).
-
-Seed bookings: MB-1042, MB-2210, MB-0087, MB-3315, MB-4521, MB-7781 (dates relative to the day the database is built).
-
-## How the dialogue manager decides (for the report)
+Claude makes the conversational decisions; the points below are what the code and the tools enforce or give it.
 
 - **Slots and order.** Booking needs department (or doctor), date, time, then patient name and phone. Availability
   is checked before asking for personal details, so nobody types their number for a slot that does not exist.
@@ -342,13 +278,13 @@ Seed bookings: MB-1042, MB-2210, MB-0087, MB-3315, MB-4521, MB-7781 (dates relat
   4 baje ke baad, Zuhr ke baad, shaam 6 se 7 ke beech. Hours 1 to 7 without am/pm mean pm (clinic hours).
 - **No invented bookings.** Offers come only from free slots in the database, booking numbers only from inserts,
   and nothing is written without a "yes" to a summary. A unique index stops two sessions taking one slot.
-- **Corrections.** Any slot can be changed at any time (`nahi, parson`, `time badal dein`) and the plan is rebuilt.
-- **Rules on top of the model** (all logged in the trace): emergency keywords; a short ordinal ("1", "pehla wala") picks an offered slot even if the model tagged it as a date; phone and MB-xxxx regex; doctor
-  names from the database; short yes/no words at a yes/no question; cancel keywords; a stray "no" with nothing
-  pending is re-read as a symptom when the department head is confident (0.60+); a weak task switch (under 0.75)
-  in the middle of a task is ignored.
+- **Corrections.** Any slot can be changed at any time (`nahi, parson`, `time badal dein`): Claude searches again and
+  proposes again, and a "no" at the summary never writes anything.
+- **Rules on top of the model** (all logged in the trace): emergency keywords; phone and MB-xxxx regex; doctor
+  names from the database; short yes/no words decide whether `confirm_pending` may write.
 - **Replies** follow the user's script: mostly Urdu script gets Urdu, everything else gets Roman Urdu.
 
 Files: `backend/normalize.py` (dates/times), `clinic_db.py` (schedule and bookings), `nlu.py` (engines and rules),
-`routing.py` (symptom keywords), `dialogue.py` (dialogue manager), `replies.py` (all bot text), `main.py` (API), `voice.py` (speech in and out), `simulate.py`, `route_eval.py`, `emergency_check.py` and `voice_eval.py` (evaluation),
+`routing.py` (symptom keywords), `llm_agent.py` (Claude agent, tools, guards), `guards.py` (yes/no and routing
+constants), `replies.py` (fixed bot text: summaries, 1122), `main.py` (API), `voice.py` (speech in and out), `simulate.py`, `route_eval.py`, `emergency_check.py` and `voice_eval.py` (evaluation),
 `frontend/app/page.tsx` (UI). Clinic address, phone and fees in `replies.py` / `clinic_db.py` are demo values.

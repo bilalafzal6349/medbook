@@ -2,7 +2,7 @@
   "test": {
     "emergency_msgs": 37,
     "recall": 1.0,
-    "other_msgs": 1414,
+    "other_msgs": 1416,
     "false_alarm_rate": 0.0
   },
   "freeform": {
@@ -11,5 +11,6 @@
     "other_msgs": 137,
     "false_alarm_rate": 0.007
   },
-  "engine": "baseline"
+  "engine": "baseline",
+  "layer": "code-level safety layer of llm_agent.py (keyword stop + XLM-R emergency intent), LLM stubbed"
 }
