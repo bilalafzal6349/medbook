@@ -1,10 +1,14 @@
-"""MedBook API: NLU + dialogue manager + clinic database behind HTTP.
+"""MedBook API: XLM-R NLU + Claude Haiku dialogue agent (llm_agent.py) + clinic database behind HTTP.
+
+Needs ANTHROPIC_API_KEY in backend/.env. Without it the server still starts (staff pages work) but
+/api/chat and /api/voice answer 503 with the setup steps.
 
     uvicorn main:app --reload --port 8000
 
 Endpoints
     GET  /api/health                  which NLU engine is loaded, voice on/off
     POST /api/chat    {session_id, text}   -> reply, NLU output, dialogue state, decision trace
+                                          + tool_calls (see llm_agent.py)
     POST /api/reset   {session_id}
     POST /api/voice   multipart: audio (+ session_id)  -> transcript + same as /api/chat  (voice.py, Whisper)
     POST /api/tts     {text}  Urdu-script text -> audio/wav  (voice.py, MMS-TTS)
@@ -17,6 +21,7 @@ Endpoints
 
 Storage: PostgreSQL if DATABASE_URL is set (else SQLite), sessions in Redis if REDIS_URL is set (else memory).
 """
+import local_env  # noqa: F401  (loads backend/.env first)
 import os
 import tempfile
 import uuid
@@ -32,7 +37,7 @@ import clinic_db
 import reminders
 import voice as vc
 from clinic_db import Clinic
-from dialogue import DialogueManager
+from llm_agent import LLMNotConfigured, make_dialogue_manager
 from nlu import NLU
 from replies import fmt_time
 
@@ -42,7 +47,18 @@ app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("MEDBOOK_CORS", 
 
 clinic = Clinic()
 nlu = NLU(clinic.doctors())
-dm = DialogueManager(nlu, clinic)
+try:
+    dm = make_dialogue_manager(nlu, clinic)   # Claude Haiku agent; there is no rule-based fallback
+    DM_ERROR = None
+except LLMNotConfigured as e:
+    dm, DM_ERROR = None, str(e)
+    print("\n" + "=" * 72 + "\n[dm] " + DM_ERROR + "\n" + "=" * 72 + "\n", flush=True)
+
+
+def need_dm():
+    if dm is None:
+        raise HTTPException(503, DM_ERROR)
+    return dm
 
 # ----------------------------------------------------------------------------- voice (optional, see voice.py)
 vc.set_vocabulary([d.get("name_urdu") for d in clinic.doctors()])
@@ -72,31 +88,35 @@ def jsonable(x):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "nlu_engine": nlu.engine_name,
+    return {"ok": True, "nlu_engine": nlu.engine_name, "dm": dm.mode if dm else "not_configured",
+            "dm_error": DM_ERROR, "llm_model": getattr(getattr(dm, "provider", None), "model", None),
             "model_dir": getattr(nlu.engine, "model_dir", None),
             "voice": vc.asr_available(), "tts": vc.tts_available(), "whisper_model": vc.WHISPER_MODEL,
-            "db": clinic.db.describe(), "sessions": dm.sessions.describe(),
+            "db": clinic.db.describe(), "sessions": dm.sessions.describe() if dm else None,
             "reminders": os.environ.get("MEDBOOK_REMINDER_PROVIDER", "log"),
             "now": clinic_db.now_pkt().isoformat(timespec="minutes")}
 
 
 @app.post("/api/chat")
 def chat(body: ChatIn):
+    agent = need_dm()
     text = body.text.strip()
     if not text:
         raise HTTPException(400, "empty message")
     sid = body.session_id or uuid.uuid4().hex
-    return jsonable({"session_id": sid, **dm.handle(sid, text[:500])})
+    return jsonable({"session_id": sid, **agent.handle(sid, text[:500])})
 
 
 @app.post("/api/reset")
 def reset(body: ResetIn):
-    dm.reset(body.session_id)
+    if dm:
+        dm.reset(body.session_id)
     return {"ok": True}
 
 
 @app.post("/api/voice")
 async def voice(audio: UploadFile = File(...), session_id: str = Form(None)):
+    agent = need_dm()
     if not vc.asr_available():
         raise HTTPException(501, "Voice is off: pip install faster-whisper \"av<16\", then restart the backend.")
     data = await audio.read()
@@ -115,7 +135,7 @@ async def voice(audio: UploadFile = File(...), session_id: str = Form(None)):
     if not text:
         raise HTTPException(422, "No speech heard in the recording.")
     sid = session_id or uuid.uuid4().hex
-    out = await run_in_threadpool(dm.handle, sid, text[:500])
+    out = await run_in_threadpool(agent.handle, sid, text[:500])
     return jsonable({"session_id": sid, "transcript": text, "transcript_raw": raw, "asr": info,
                      "asr_language": info["language"], **out})
 
@@ -223,5 +243,6 @@ def admin_run_reminders():
 @app.post("/api/admin/reset-db", dependencies=[Depends(require_staff)])
 def reset_db():
     clinic.reset()
-    dm.sessions.clear()
+    if dm:
+        dm.sessions.clear()
     return {"ok": True, "appointments": len(clinic.all_appointments())}

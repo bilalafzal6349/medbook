@@ -92,25 +92,6 @@ R = {
     "ask_change": {"roman": "Theek hai, abhi kuch save nahi kiya. Kya badalna hai: din, waqt ya doctor?",
                    "urdu": "ٹھیک ہے، ابھی کچھ محفوظ نہیں کیا۔ کیا تبدیل کرنا ہے: دن، وقت یا ڈاکٹر؟"},
     # ---- patient cannot answer / is confused
-    "need_PATIENT_NAME": {
-        "roman": "Patient ke naam ke baghair booking nahi ho sakti, kyunke booking aur doctor ki list mein naam likha jata hai. "
-                 "Jis ka appointment hai us ka naam likh dein (sirf pehla naam bhi chalega, jaise: Ali).",
-        "urdu": "مریض کے نام کے بغیر بکنگ نہیں ہو سکتی، کیونکہ بکنگ اور ڈاکٹر کی فہرست میں نام لکھا جاتا ہے۔ "
-                "جس کی اپائنٹمنٹ ہے اس کا نام لکھ دیں (صرف پہلا نام بھی چلے گا، جیسے: علی)۔"},
-    "need_PHONE": {
-        "roman": "Mobile number ke baghair booking nahi ho sakti, isi number par booking ki tasdeeq aur reminder aata hai. "
-                 "Koi bhi chalta hua number likh dein (03xx-xxxxxxx).",
-        "urdu": "موبائل نمبر کے بغیر بکنگ نہیں ہو سکتی، اسی نمبر پر بکنگ کی تصدیق اور یاد دہانی آتی ہے۔ "
-                "کوئی بھی چالو نمبر لکھ دیں (03xx-xxxxxxx)۔"},
-    "need_APPOINTMENT_ID": {
-        "roman": "Koi baat nahi. Booking number yaad nahi to wo mobile number likh dein jis se booking ki thi, main dhoond loon ga.",
-        "urdu": "کوئی بات نہیں۔ بکنگ نمبر یاد نہیں تو وہ موبائل نمبر لکھ دیں جس سے بکنگ کی تھی، میں ڈھونڈ لوں گا۔"},
-    "dontknow_DATE": {"roman": "Koi baat nahi, main sab se qareeb khali din dekh leta hoon.",
-                      "urdu": "کوئی بات نہیں، میں سب سے قریب خالی دن دیکھ لیتا ہوں۔"},
-    "dontknow_TIME": {"roman": "Koi baat nahi, main koi bhi khali waqt dekh leta hoon.",
-                      "urdu": "کوئی بات نہیں، میں کوئی بھی خالی وقت دیکھ لیتا ہوں۔"},
-    "dontknow_DEPARTMENT": {"roman": "Koi baat nahi, pehle General Physician ko dikha dein, wo zaroorat ho to specialist ko refer kar denge.",
-                            "urdu": "کوئی بات نہیں، پہلے جنرل فزیشن کو دکھا دیں، وہ ضرورت ہو تو اسپیشلسٹ کو ریفر کر دیں گے۔"},
     "way_out": {"roman": "Agar abhi ye nahi bata sakte to \"rehne do\" likh dein, booking rok doon ga aur aap baad mein dobara kar sakte hain. "
                          "Ya clinic ke staff se baat karne ke liye {phone} par call karein.",
                 "urdu": "اگر ابھی یہ نہیں بتا سکتے تو \"رہنے دیں\" لکھ دیں، میں بکنگ روک دوں گا اور آپ بعد میں دوبارہ کر سکتے ہیں۔ "
@@ -121,7 +102,6 @@ R = {
     "explain_task_reschedule": {"roman": "Main aap ki booking ka din/waqt badalne mein madad kar raha hoon.",
                                 "urdu": "میں آپ کی بکنگ کا دن/وقت بدلنے میں مدد کر رہا ہوں۔"},
     "explain_task_check": {"roman": "Main aap ki booking check kar raha hoon.", "urdu": "میں آپ کی بکنگ چیک کر رہا ہوں۔"},
-    "explain_have": {"roman": "Ab tak: {items}.", "urdu": "اب تک: {items}۔"},
     "explain_PATIENT_NAME": {
         "roman": "Ab sirf patient ka naam chahiye, kyunke naam ke baghair booking nahi ho sakti. Jaise: Ali, ya Fatima Khan.",
         "urdu": "اب صرف مریض کا نام چاہیے، کیونکہ نام کے بغیر بکنگ نہیں ہو سکتی۔ جیسے: علی، یا فاطمہ خان۔"},

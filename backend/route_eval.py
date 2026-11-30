@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from clinic_db import Clinic  # noqa: E402
-from dialogue import department_from_name  # noqa: E402
+from guards import department_from_name  # noqa: E402
 from nlu import NLU  # noqa: E402
 from routing import CHILD_MAX_AGE, age_years, route  # noqa: E402
 

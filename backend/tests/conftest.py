@@ -7,5 +7,8 @@ from pathlib import Path
 os.environ["MEDBOOK_NOW"] = "2026-11-23T09:00"
 os.environ.pop("DATABASE_URL", None)   # tests always use SQLite and in-memory sessions
 os.environ.pop("REDIS_URL", None)
+os.environ["MEDBOOK_NO_DOTENV"] = "1"   # never read backend/.env: tests use a scripted LLM and never spend credit
+os.environ.pop("ANTHROPIC_API_KEY", None)
+os.environ.pop("ANTHROPIC_AUTH_TOKEN", None)
 os.environ["MEDBOOK_DB"] = str(Path(tempfile.mkdtemp()) / "test.db")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

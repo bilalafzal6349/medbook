@@ -134,13 +134,32 @@ def test_day_schedule(clinic):
 
 
 # ----------------------------------------------------------------------------- sessions
+class EchoLLM:
+    """Minimal stand-in for Claude: answers every message with a fixed JSON reply, no tools."""
+    name, model = "echo", "echo"
+
+    def chat(self, system, tools, messages):
+        from llm_agent import Step
+        t = '{"reply": "Ji, kis din?", "task": "book", "awaiting": "DATE"}'
+        return Step(t, [], {"role": "assistant", "content": t}, {"input": 50, "output": 10})
+
+    def user_message(self, text):
+        return {"role": "user", "content": text}
+
+    def assistant_text(self, text):
+        return {"role": "assistant", "content": text}
+
+    def tool_results(self, pairs):
+        return []
+
+
 def _state_after_turns(store):
-    from dialogue import DialogueManager
+    from llm_agent import LLMDialogueManager
     from nlu import NLU
     import tempfile
     from pathlib import Path
     c = Clinic(Path(tempfile.mkdtemp()) / "s.db")
-    dm = DialogueManager(NLU(c.doctors()), c, sessions=store)
+    dm = LLMDialogueManager(NLU(c.doctors()), c, EchoLLM(), sessions=store)
     dm.handle("s1", "mujhe kal skin specialist ko dikhana hai")
     dm.handle("s1", "subah")
     return dm
@@ -149,7 +168,7 @@ def _state_after_turns(store):
 def test_memory_store_state_pickles():
     dm = _state_after_turns(MemoryStore())
     st = pickle.loads(pickle.dumps(dm.sessions["s1"]))
-    assert st.department == "dermatology" and st.date.start == TUE and st.turns == 2
+    assert st.task == "book" and st.awaiting == "DATE" and st.turns == 2 and len(st.messages) == 4
 
 
 def test_make_store_defaults_to_memory():
@@ -158,14 +177,14 @@ def test_make_store_defaults_to_memory():
 
 @pytest.mark.skipif(not REDIS_URL, reason="MEDBOOK_TEST_REDIS_URL not set")
 def test_redis_store_survives_a_new_manager():
+    from llm_agent import LLMDialogueManager
     store = make_store(REDIS_URL)
     store.clear()
     dm = _state_after_turns(store)
-    assert store["s1"].department == "dermatology"
-    from dialogue import DialogueManager
-    dm2 = DialogueManager(dm.nlu, dm.clinic, sessions=make_store(REDIS_URL))   # e.g. another worker
-    r = dm2.handle("s1", "1")
-    assert r["state"]["department"] == "dermatology" and store["s1"].turns == 3
+    assert store["s1"].task == "book"
+    dm2 = LLMDialogueManager(dm.nlu, dm.clinic, EchoLLM(), sessions=make_store(REDIS_URL))   # e.g. another worker
+    dm2.handle("s1", "1")
+    assert store["s1"].turns == 3 and len(store["s1"].messages) == 6
     store.clear()
 
 
@@ -200,6 +219,15 @@ def test_admin_token_required_and_phones_masked(api):
         assert client.post("/api/admin/reset-db").status_code == 401
     finally:
         main.ADMIN_TOKEN = ""
+
+
+def test_chat_without_key_is_503_with_setup_steps(api):
+    main, client = api
+    if main.dm is not None:
+        pytest.skip("a key is configured in this environment")
+    assert client.get("/api/health").json()["dm"] == "not_configured"
+    r = client.post("/api/chat", json={"text": "salam"})
+    assert r.status_code == 503 and "backend/.env" in r.json()["detail"]
 
 
 def test_admin_cancel_and_reminder_routes(api):
