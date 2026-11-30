@@ -33,10 +33,10 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from clinic_db import normalize_phone, normalize_ref, now_pkt, valid_phone
-from guards import NO_RE, ROUTE_CONF_MIN, YES_RE
+from guards import CONFUSED_RE, DONT_KNOW_RE, NO_RE, ROUTE_CONF_MIN, STOP_RE, YES_RE, looks_like_name
 from nlu import ROUTING_INTENTS
 from normalize import parse_date, parse_time
-from replies import CLINIC_FACTS, STATUS, WEEKDAY_NAMES, detect_lang, fmt_date, fmt_days, fmt_time, say
+from replies import CLINIC_FACTS, R, STATUS, WEEKDAY_NAMES, detect_lang, fmt_date, fmt_days, fmt_time, say
 from routing import route
 from sessions import make_store
 
@@ -45,6 +45,7 @@ MAX_TOOL_ROUNDS = 8          # LLM calls per user message, at most
 MAX_OFFERS = 4
 SEARCH_DAYS = 14
 YES_CONF_MIN = 0.50          # XLM-R "confirm" confidence that counts as a yes
+STUCK_ESCAPE_AFTER = 2       # failed answers to the same question before the way out is offered
 REF_IN_TEXT_RE = re.compile(r"\bMB-?\d{4}\b", re.I)
 TASKS = ["none", "book", "cancel", "reschedule", "check", "info"]
 AWAITING = ["none", "DEPARTMENT", "DATE", "TIME", "PATIENT_NAME", "PHONE", "APPOINTMENT_ID",
@@ -80,6 +81,19 @@ Routing a symptom (when the user describes a problem instead of naming a departm
 - Use the routing hint in the context. A child of 12 or under goes to pediatrics. Gynecology is only for
   women. When unsure, use general_physician; never guess a specialist.
 - Do not diagnose or suggest medicines. For medical advice say a doctor will help at the visit.
+
+When the patient is stuck (the context says so)
+- "user cannot answer X" ("nahi pata", "pata nahi", "yaad nahi"): never take those words as the answer.
+  For the patient's name or phone, say plainly that you cannot book without it and why (the booking and
+  the doctor's list carry the name; confirmation and reminder go to the phone), and give an example.
+  For a day or time, search the nearest free slots with any time. For a department, use general_physician.
+  For a booking number, ask for the phone number used to book.
+- "user seems confused" ("kya hua", "samjha nahi", "kya matlab"): it is not out of scope. Explain in one or
+  two sentences what you are doing, what is already chosen, and what you need now.
+- "offer a way out": also say they can write "rehne do" to stop, or call the clinic (clinic_info phone).
+- "user wants to stop" ("rehne do", "chhoro", "shuru se"): drop the task, nothing is saved, ask if they
+  need anything else.
+- Never send the same question in the same words twice in a row; explain or rephrase instead.
 
 Safety
 - If the message sounds like an emergency (unconscious, not breathing, heavy bleeding, chest pain with
@@ -315,6 +329,10 @@ class LLMState:
     task: str = None
     awaiting: str = None
     turns: int = 0
+    stuck_on: str = None                              # the question the user could not answer
+    stuck: int = 0                                    # how many times in a row
+    last_reply: str = None                            # repetition guard
+    repeats: int = 0
     usage: dict = field(default_factory=lambda: {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0,
                                                  "llm_calls": 0})
 
@@ -359,6 +377,7 @@ class LLMDialogueManager:
 
         # 2) LLM turn with tools
         history = list(st.messages)
+        self._track_stuck(st, text, p, trace)
         history.append(self.provider.user_message(self._context(st, p, text, emergency_shown=bool(prefix))))
         turn = {"proposed": None, "done": None, "is_yes": self._is_yes(text, p)}
         final = None
@@ -411,9 +430,68 @@ class LLMDialogueManager:
         return self._out(session_id, st, reply, p, trace, calls, t0)
 
     def _out(self, sid, st, reply, p, trace, calls, t0):
+        reply = self._guard_repeat(st, reply, trace)
         self.sessions.save(sid, st)
         return {"reply": reply, "nlu": p, "state": self._public(st), "trace": trace, "tool_calls": calls,
                 "mode": "llm", "ms": round((time.time() - t0) * 1000)}
+
+    # ------------------------------------------------------------------ stuck / confused patients
+    def _no_answer(self, st, text, p):
+        """True when the message is "I don't know" (or a bare "no") instead of a value for the pending slot."""
+        if not st.awaiting or st.awaiting in ("confirm", "slot_choice", "other", "task_for_ref"):
+            return False
+        if DONT_KNOW_RE.search(text):
+            return True
+        return st.awaiting in ("PATIENT_NAME", "PHONE", "APPOINTMENT_ID") and not p["slots"] \
+            and NO_RE.search(text) is not None and len(text.split()) <= 4
+
+    def _track_stuck(self, st, text, p, trace):
+        """Count failed answers to the same pending question (done in code, so the LLM is told reliably)."""
+        if st.awaiting and (self._no_answer(st, text, p) or (CONFUSED_RE.search(text) and not p["slots"])):
+            if st.stuck_on == st.awaiting:
+                st.stuck += 1
+            else:
+                st.stuck_on, st.stuck = st.awaiting, 1
+            trace.append(f"stuck on {st.awaiting} ({st.stuck}x)")
+        else:
+            st.stuck_on, st.stuck = None, 0
+
+    def _stuck_hints(self, st, text, p):
+        hints = []
+        if st.task and STOP_RE.search(text) and not p["slots"]:
+            hints.append("user wants to stop the current task.")
+            return hints
+        if self._no_answer(st, text, p):
+            hints.append(f"user cannot answer {st.awaiting} (they said they don't know). "
+                         "Do not use their words as the answer.")
+        elif st.awaiting and CONFUSED_RE.search(text) and not p["slots"]:
+            hints.append(f"user seems confused while you wait for {st.awaiting}: explain the current step, "
+                         "this is not out of scope.")
+        if hints and st.stuck >= STUCK_ESCAPE_AFTER:
+            hints.append(f"this is try {st.stuck} on the same question: offer a way out.")
+        return hints
+
+    def _guard_repeat(self, st, reply, trace):
+        """The same reply never goes out three times in a row: the third time, a fixed explanation instead."""
+        if reply and reply == st.last_reply:
+            st.repeats += 1
+        else:
+            st.repeats = 0
+        if st.repeats >= 2:
+            trace.append("guard: same reply a third time, replaced with an explanation")
+            L = st.lang
+            lines = []
+            if st.task and f"explain_task_{st.task}" in R:
+                lines.append(say(f"explain_task_{st.task}", L))
+            if st.awaiting and f"explain_{st.awaiting}" in R:
+                lines.append(say(f"explain_{st.awaiting}", L))
+            if not lines:
+                lines.append(say("not_understood", L))
+            lines.append(say("way_out", L, phone=CLINIC_FACTS["phone"]))
+            reply = "\n".join(lines)
+            st.repeats = 0
+        st.last_reply = reply
+        return reply
 
     @staticmethod
     def _busy(L):
@@ -470,6 +548,8 @@ class LLMDialogueManager:
         if emergency_shown:
             lines.append("system: XLM-R flagged a possible emergency and the 1122 advice was already shown above "
                          "your reply. If it is not urgent you may help book.")
+        for hint in self._stuck_hints(st, text, p):
+            lines.append("system: " + hint)
         if st.pending:
             lines.append(f"pending action waiting for the user's yes: {st.pending['action']} "
                          f"(proposed last turn: {st.pending['turn'] == st.turns - 1})")
@@ -636,6 +716,10 @@ class LLMDialogueManager:
         name = (a.get("patient_name") or "").strip()
         if len(name) < 2:
             return {"error": "patient_name missing"}
+        if not looks_like_name(name):
+            trace.append(f"guard: '{name}' is not a name, booking refused")
+            return {"error": f"'{name}' is not a patient name. Tell the user you cannot book without the "
+                             "patient's name and ask for it."}
         if not valid_phone(a.get("phone")):
             return {"error": "phone must be an 11-digit Pakistani mobile number starting with 03"}
         phone = normalize_phone(a["phone"])

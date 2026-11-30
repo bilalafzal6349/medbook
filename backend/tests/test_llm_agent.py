@@ -219,3 +219,72 @@ def test_anthropic_provider_request_shape():
     assert step.tool_calls[0].name == "list_doctors" and step.assistant_message["content"][0]["id"] == "tu1"
     res = p.tool_results([(step.tool_calls[0], "{}", False)])
     assert res[0]["content"][0] == {"type": "tool_result", "tool_use_id": "tu1", "content": "{}"}
+
+
+# ---------------------------------------------------------------- stuck / confused patients
+def ask_name(dm, sid="s"):
+    dm.provider.add(("final", "Patient ka naam bata dein.", "book", "PATIENT_NAME"))
+    return dm.handle(sid, "kal skin specialist ko dikhana hai")
+
+
+def last_context(dm):
+    st = dm.sessions.get("s")
+    return next(m["content"] for m in reversed(st.messages) if m["role"] == "user")
+
+
+def test_dont_know_name_is_flagged_and_way_out_after_two_tries(llm):
+    ask_name(llm)
+    llm.provider.add(("final", "Naam ke baghair booking nahi ho sakti.", "book", "PATIENT_NAME"))
+    r = llm.handle("s", "nahi pata")
+    ctx = last_context(llm)
+    assert "user cannot answer PATIENT_NAME" in ctx and "way out" not in ctx
+    llm.provider.add(("final", "Naam chahiye, ya rehne do likh dein.", "book", "PATIENT_NAME"))
+    llm.handle("s", "nae pata mujhy")
+    assert "offer a way out" in last_context(llm)
+
+
+def test_confused_message_is_flagged_not_out_of_scope(llm):
+    ask_name(llm)
+    for q in ["kea ho gea ha", "kya hua", "samjha nahi"]:
+        llm.provider.add(("final", "Main booking kar raha hoon, naam chahiye.", "book", "PATIENT_NAME"))
+        llm.handle("s", q)
+        assert "user seems confused while you wait for PATIENT_NAME" in last_context(llm), q
+
+
+def test_stop_words_are_flagged(llm):
+    ask_name(llm)
+    llm.provider.add(("final", "Theek hai, kuch save nahi hua.", "none", "none"))
+    llm.handle("s", "rehne do")
+    assert "user wants to stop" in last_context(llm)
+
+
+def test_dont_know_is_never_booked_as_a_name(llm):
+    p = llm.provider
+    p.add(("tools", [("search_slots", {"department": "dermatology", "date_from": "2026-11-24"})]),
+          ("final", "1, 2, 3", "book", "slot_choice"))
+    llm.handle("s", "kal skin specialist")
+    for bad in ["nahi pata", "nae pata mujhy", "kya hua", "no"]:
+        p.add(("tools", [("propose_booking", {"slot_id": "S1", "patient_name": bad, "phone": "03001234567"})]),
+              ("final", "Naam chahiye.", "book", "PATIENT_NAME"))
+        r = llm.handle("s", bad)
+        assert r["tool_calls"][0]["error"], bad
+        assert llm.sessions.get("s").pending is None, bad
+
+
+def test_same_reply_never_three_times_in_a_row(llm):
+    ask_name(llm)
+    replies = []
+    for _ in range(5):
+        llm.provider.add(("final", "Patient ka naam bata dein.", "book", "PATIENT_NAME"))
+        replies.append(llm.handle("s", "nahi pata")["reply"])
+    for a, b, c in zip(replies, replies[1:], replies[2:]):
+        assert not (a == b == c)
+    assert any("rehne do" in r for r in replies)
+
+
+def test_real_name_still_accepted():
+    from guards import looks_like_name
+    for good in ["Ali", "Ali Raza", "Fatima Khan", "علی", "Nadia"]:
+        assert looks_like_name(good), good
+    for bad in ["nahi pata", "pata nahi", "nae pata mujhy", "kya hua", "no", "nahi", "???", "0300"]:
+        assert not looks_like_name(bad), bad
