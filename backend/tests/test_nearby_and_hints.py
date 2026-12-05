@@ -221,3 +221,48 @@ def test_search_slots_defaults_to_medbook_clinic(dm):
     other = r["tool_calls"][1]["output"]["slots"]
     assert other and all(dm.clinic.doctor(s["doctor_id"])["hospital_id"] == 4 for s in other)
     assert all("Defence Family Hospital" in s["doctor"] for s in other)
+
+
+# ---------------------------------------------------------------- the LLM's own emergency check
+def test_llm_flags_emergency_without_keyword(dm, tmp_path, monkeypatch):
+    """No keyword and XLM-R says something else, but Claude judges an emergency: 1122 advice in code, task stopped,
+    mismatch logged."""
+    log = tmp_path / "dis.jsonl"
+    monkeypatch.setenv("MEDBOOK_DISAGREEMENT_LOG", str(log))
+    dm.nlu.force = ("book_appointment", 0.93)
+    msg = "ammi ka chehra ek taraf latak gaya hai aur bol nahi pa rahi, doctor ka time chahiye"
+    dm.provider.add(("final", "Ye stroke ho sakta hai, foran hospital jayen.", "none", "none", True))
+    r = dm.handle("s", msg)
+    assert r["reply"].startswith("Ye emergency lag rahi hai") and "1122" in r["reply"]
+    assert "foran hospital" in r["reply"] and r["state"]["task"] is None
+    assert r["disagreement"]["emergency"] == {"keyword": None, "xlmr": None, "llm": True}
+    assert json.loads(log.read_text(encoding="utf-8").strip())["emergency"]["llm"] is True
+
+
+def test_llm_emergency_drops_a_proposal_in_the_same_turn(dm):
+    p = dm.provider
+    p.add(("tools", [("search_slots", {"department": "ent", "date_from": "2026-11-24"})]),
+          ("final", "1, 2, 3", "book", "slot_choice"))
+    dm.handle("s", "kal ENT")
+    p.add(("tools", [("propose_booking", {"slot_id": "S1", "patient_name": "Sara", "phone": "03211234567"})]),
+          ("final", "Pehle hospital jayen", "none", "none", True))
+    r = dm.handle("s", "pehla wala, Sara 03211234567, aur bache ne galti se dawai ki puri sheeshi pee li")
+    assert "Book kar doon?" not in r["reply"] and r["state"]["pending"] is None and "1122" in r["reply"]
+    p.add(("tools", [("confirm_pending", {})]), ("final", "ok", "none", "none"))
+    dm.handle("s", "ji haan")
+    assert not booked(dm)
+
+
+def test_keyword_alert_stays_when_llm_disagrees(dm):
+    """Safety net: a keyword hit keeps the 1122 advice even if Claude says it is not an emergency (logged)."""
+    dm.provider.add(("final", "Ye purani baat lagti hai, follow-up ke liye time dekh leta hoon.", "book", "DATE", False))
+    r = dm.handle("s", "abbu pichle mahine behosh ho gaye thay, ab checkup chahiye")
+    assert "1122" in r["reply"] and r["disagreement"]["emergency"]["llm"] is False
+    assert r["disagreement"]["emergency"]["keyword"]
+
+
+def test_no_emergency_anywhere_no_alert(dm):
+    dm.nlu.force = ("book_appointment", 0.95)
+    dm.provider.add(("final", "Kis din?", "book", "DATE", False))
+    r = dm.handle("s", "skin specialist ka time chahiye")
+    assert "1122" not in r["reply"] and (r["disagreement"] or {}).get("emergency") is None

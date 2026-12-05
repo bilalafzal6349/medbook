@@ -13,7 +13,7 @@ from nlu import NLU
 
 
 class Scripted:
-    """Plays back LLM steps. Each step is ("tools", [(name, args), ...]) or ("final", reply, task, awaiting).
+    """Plays back LLM steps. Each step is ("tools", [(name, args), ...]) or ("final", reply, task, awaiting[, emergency]).
     An args value may be a function of the previous tool outputs (to use a slot_id the search returned)."""
     name, model = "scripted", "scripted"
 
@@ -33,7 +33,8 @@ class Scripted:
             calls = [ToolCall(f"c{self.calls}_{i}", n, a(self.outputs) if callable(a) else a)
                      for i, (n, a) in enumerate(step[1])]
             return Step("", calls, {"role": "assistant", "content": "tools"}, {"input": 100, "output": 10})
-        text = json.dumps({"reply": step[1], "task": step[2], "awaiting": step[3]})
+        text = json.dumps({"reply": step[1], "task": step[2], "awaiting": step[3],
+                           "emergency": step[4] if len(step) > 4 else False})
         return Step(text, [], {"role": "assistant", "content": text}, {"input": 100, "output": 20})
 
     def user_message(self, text):
@@ -202,7 +203,8 @@ def test_key_set_gives_the_haiku_agent(nlu, tmp_path, monkeypatch):
 
 def test_parse_final():
     assert parse_final('{"reply": "hi", "task": "book", "awaiting": "DATE"}') == \
-        {"reply": "hi", "task": "book", "awaiting": "DATE"}
+        {"reply": "hi", "task": "book", "awaiting": "DATE", "emergency": False}
+    assert parse_final('{"reply": "1122", "task": "none", "awaiting": "none", "emergency": true}')["emergency"]
     assert parse_final("plain text")["reply"] == "plain text"
 
 

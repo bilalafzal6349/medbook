@@ -8,6 +8,10 @@ Pipeline for every user message
     2. Safety layer: an emergency keyword (or XLM-R's emergency intent) puts the fixed Rescue 1122 advice
        at the top of the reply, in code. It adds an alert; it does not block: the LLM still reads the
        message, is told the advice was shown, and must not book if it is a real emergency.
+       The LLM makes its OWN emergency check on every message too: its JSON answer has an "emergency" flag.
+       When it says true, the code adds the same fixed 1122 advice (if not already shown), drops any pending
+       booking and ends the task, even if no keyword matched. Keywords stay as an extra safety net: a keyword
+       hit keeps its alert even if the LLM says false. Keyword/XLM-R vs LLM emergency mismatches are logged.
     3. The LLM gets the message plus the XLM-R output (as hints) and talks to the user. It reads and
        writes the schedule only through the tools below, which call clinic_db.Clinic. Besides MedBook
        Clinic it can search a directory of other Lahore hospitals by distance (find_nearby_doctors) and
@@ -136,9 +140,15 @@ When the patient is stuck (the context says so)
 - Never send the same question in the same words twice in a row; explain or rephrase instead.
 
 Safety
-- If the message sounds like an emergency (unconscious, not breathing, heavy bleeding, chest pain with
-  sweating, stroke signs, poisoning, suicide talk), tell them to call 1122 or go to the nearest emergency
-  department right away. Do not try to book in that case.
+- Check EVERY message yourself for a medical emergency happening now, in any language or spelling, even if
+  the context shows no emergency word: unconscious or fainted and not waking, not breathing or choking,
+  heavy bleeding, chest pain with sweating or spreading to the arm, stroke signs (face drooping, one side
+  weak, speech slurred), seizure, poisoning or overdose, severe burn, serious accident or head injury,
+  a baby or child very drowsy or not feeding with high fever, heavy bleeding in pregnancy, suicide or
+  self-harm talk. Then set "emergency": true, tell them to call 1122 or go to the nearest emergency
+  department right away, and do not book or propose anything. The system adds the fixed 1122 advice.
+- Set "emergency": false for things that are not urgent now: an old event ("pichle saal heart attack hua
+  tha"), a routine check-up, mild or long-standing complaints.
 - When the context says the 1122 advice was already shown, do not repeat it word for word. If it is a
   real emergency now, only urge them to go or call right away. If the words show it is not urgent (an old
   event, a follow-up visit), you may help with what they asked.
@@ -152,7 +162,8 @@ Output
 - When you are done with tools for this message, answer with JSON only:
   {"reply": "<what to say to the user>", "task": one of none|book|cancel|reschedule|check|info,
    "awaiting": what you are waiting for: none|DEPARTMENT|DATE|TIME|PATIENT_NAME|PHONE|APPOINTMENT_ID|
-   slot_choice|confirm|task_for_ref|other}
+   slot_choice|confirm|task_for_ref|other,
+   "emergency": true only if your own judgement is that this message describes an emergency now}
   Use task "none" and awaiting "none" when nothing is in progress (for example after a booking is done)."""
 
 DEPT_KEYS = ["general_physician", "cardiology", "dermatology", "ent", "gastroenterology", "orthopedics",
@@ -241,8 +252,9 @@ TOOLS = [
 REPLY_SCHEMA = {"type": "object", "properties": {
     "reply": {"type": "string"},
     "task": {"type": "string", "enum": TASKS},
-    "awaiting": {"type": "string", "enum": AWAITING}},
-    "required": ["reply", "task", "awaiting"], "additionalProperties": False}
+    "awaiting": {"type": "string", "enum": AWAITING},
+    "emergency": {"type": "boolean"}},
+    "required": ["reply", "task", "awaiting", "emergency"], "additionalProperties": False}
 
 
 # ============================================================================ providers
@@ -487,6 +499,14 @@ class LLMDialogueManager:
             reply = say("not_understood", L)
         st.task = None if parsed["task"] == "none" else parsed["task"]
         st.awaiting = None if parsed["awaiting"] == "none" else parsed["awaiting"]
+        if parsed["emergency"]:   # the LLM's own emergency check: same fixed advice, booking stopped, in code
+            if not prefix:
+                prefix.append(say("emergency", L))
+            if st.pending or turn["proposed"]:
+                trace.append("guard: LLM judged an emergency, pending booking dropped")
+            st.pending, turn["proposed"], st.task, st.awaiting = None, None, None, None
+            trace.append("LLM judged an emergency: 1122 advice shown first" +
+                         ("" if p["rules"].get("emergency") or p["intent"] == "emergency" else " (no keyword, no XLM-R)"))
         if turn["proposed"]:   # the user must see exactly what will be written
             summary = turn["proposed"]["summary"]
             if summary not in reply:
@@ -502,7 +522,8 @@ class LLMDialogueManager:
         reply = self._strip_invented_refs(reply, trace)
         if prefix:
             reply = "\n".join(prefix + [reply])
-        dis = self._disagreement(session_id, st, task_at_start, parsed["task"], p, text, calls, trace)
+        dis = self._disagreement(session_id, st, task_at_start, parsed["task"], p, text, calls, trace,
+                                 llm_emergency=parsed["emergency"] if final is not None else None)
         return self._out(session_id, st, reply, p, trace, calls, t0, dis)
 
     def _out(self, sid, st, reply, p, trace, calls, t0, disagreement=None):
@@ -512,9 +533,15 @@ class LLMDialogueManager:
                 "disagreement": disagreement, "mode": "llm", "ms": round((time.time() - t0) * 1000)}
 
     # ------------------------------------------------------------------ XLM-R vs LLM
-    def _disagreement(self, sid, st, task_at_start, llm_task, p, text, calls, trace):
-        """Where XLM-R (as a gate) would have sent the turn somewhere else than the LLM did. Logged, not acted on."""
+    def _disagreement(self, sid, st, task_at_start, llm_task, p, text, calls, trace, llm_emergency=None):
+        """Where XLM-R / the keywords (as a gate) would have sent the turn somewhere else than the LLM did.
+        Logged, not acted on."""
         out = {}
+        kw = p["rules"].get("emergency")
+        xl = p["intent"] == "emergency" and not kw
+        if llm_emergency is not None and bool(kw or xl) != bool(llm_emergency):
+            out["emergency"] = {"keyword": kw, "xlmr": round(p["intent_conf"], 3) if xl else None,
+                                "llm": bool(llm_emergency)}
         intent = (p["rules"].get("intent_override") or "").split(" -> ")[0] or p["intent"]
         if task_at_start is None:   # only a new request can be compared with a single-message intent
             ok = INTENT_TASKS.get(intent)
@@ -529,8 +556,13 @@ class LLMDialogueManager:
                                  "llm": used[0]}
         if not out:
             return None
-        trace.append("XLM-R and LLM disagree: " + "; ".join(
-            f"{k} XLM-R {v['xlmr']} ({v['conf']:.2f}) vs LLM {v.get('llm_task', v.get('llm'))}" for k, v in out.items()))
+        parts = []
+        for k, v in out.items():
+            if k == "emergency":
+                parts.append(f"emergency keyword={v['keyword']} XLM-R={v['xlmr']} vs LLM {v['llm']}")
+            else:
+                parts.append(f"{k} XLM-R {v['xlmr']} ({v['conf']:.2f}) vs LLM {v.get('llm_task', v.get('llm'))}")
+        trace.append("XLM-R/keywords and LLM disagree: " + "; ".join(parts))
         path = os.environ.get("MEDBOOK_DISAGREEMENT_LOG") or os.path.join(HERE_DIR, "data",
                                                                           "xlmr_llm_disagreements.jsonl")
         if path.lower() != "off":
@@ -1144,8 +1176,8 @@ def _spread_days(free, n=HOSPITAL_SLOTS_PER_DOCTOR):
 
 
 def parse_final(text):
-    """The LLM's last message as {"reply", "task", "awaiting"}. Plain text (no JSON) is used as the reply."""
-    out = {"reply": "", "task": "none", "awaiting": "none"}
+    """The LLM's last message as {"reply", "task", "awaiting", "emergency"}. Plain text (no JSON) is the reply."""
+    out = {"reply": "", "task": "none", "awaiting": "none", "emergency": False}
     if not text:
         return out
     t = text.strip()
@@ -1157,6 +1189,7 @@ def parse_final(text):
                 out["reply"] = d["reply"].strip()
                 out["task"] = d.get("task") if d.get("task") in TASKS else "none"
                 out["awaiting"] = d.get("awaiting") if d.get("awaiting") in AWAITING else "other"
+                out["emergency"] = d.get("emergency") is True
                 return out
         except json.JSONDecodeError:
             pass

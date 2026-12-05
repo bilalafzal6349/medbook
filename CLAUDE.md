@@ -13,7 +13,10 @@ browser (Next.js :3000) ──/api/*──▶ FastAPI backend (:8000, backend/ma
                     XLM-R is a HINT, never a gate: Claude always gets the raw text; XLM-R decides alone only at
                     >= guards.XLMR_OVERRIDE_CONF (0.90); XLM-R/Claude disagreements -> MEDBOOK_DISAGREEMENT_LOG
    2. safety layer  emergency keyword (or XLM-R emergency) -> fixed Rescue 1122 advice on top of the reply,
-                    in code; Claude is still called and told not to book (an alert, not a block)
+                    in code; Claude is still called and told not to book (an alert, not a block).
+                    Claude ALSO checks every message itself: its JSON has "emergency"; true -> same fixed 1122
+                    advice, pending booking dropped, task ended (in code). Keyword alert stays as a safety net;
+                    keyword/XLM-R vs Claude emergency mismatches are logged like other disagreements
    3. Claude Haiku  llm_agent.py: the ONLY dialogue manager. Gets the message + a <context> block
                     (date/time, reply language, XLM-R output, resolved dates/times, routing hint, pending action)
                     and calls tools: search_slots, list_doctors, find_nearby_doctors, hospital_doctors,

@@ -268,6 +268,13 @@ XLM-R (37/37 template, 8/8 free-form), while the baseline misses 1 of 8 free-for
 non-emergencies are 3.6% with XLM-R and 0.7% with the baseline. Failed dialogues are saved next to the scores
 (`results/dialogue_sim/*_failures.jsonl`), and every routing change is listed in `results/dialogue_sim/routing_*.json`.
 
+**Claude's own emergency check.** Keywords and XLM-R cannot catch every way a patient describes an emergency
+("ammi ka chehra ek taraf latak gaya hai"), so Claude also judges every message and sets an `emergency` flag in its
+JSON answer. When it is true, the code puts the same fixed 1122 advice on top, drops any pending booking and ends
+the task, even with no keyword. The keyword alert stays as a safety net (it is shown even if Claude says false), and
+every mismatch between keyword/XLM-R and Claude is written to the disagreement log. `emergency_check.py` still
+measures only the code layer (Claude stubbed), so its numbers are a lower bound.
+
 **Model-only emergencies.** When the keyword rules fire (behosh, saans nahi aa rahi, zeher, ...) the 1122 advice is
 put at the top of the reply in code, any pending booking is dropped, and Claude is told it was shown and must not book
 if it is urgent now. When only XLM-R says emergency, the same advice is put in front of Claude's reply, and Claude may
