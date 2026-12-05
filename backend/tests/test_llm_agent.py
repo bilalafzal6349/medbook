@@ -138,9 +138,21 @@ def test_invented_ref_removed(llm):
     assert "MB-9999" not in r["reply"] and "MB-1042" in r["reply"]
 
 
-def test_emergency_keyword_skips_llm(llm):
+def test_emergency_keyword_alerts_first_and_still_reaches_llm(llm):
+    """The keyword adds the fixed 1122 advice in code; it no longer swallows the message (XLM-R/rules = hint)."""
+    llm.provider.add(("final", "Foran emergency jayen.", "none", "none"))
     r = llm.handle("s", "abbu behosh ho gaye hain")
-    assert "1122" in r["reply"] and llm.provider.calls == 0
+    assert r["reply"].startswith("Ye emergency lag rahi hai") and "1122" in r["reply"]
+    assert llm.provider.calls == 1 and "Foran emergency jayen." in r["reply"]
+    assert "emergency word" in last_context(llm) and "abbu behosh ho gaye hain" in last_context(llm)
+
+
+def test_emergency_alert_survives_llm_error(llm):
+    def boom(*a):
+        raise RuntimeError("network down")
+    llm.provider.chat = boom
+    r = llm.handle("s", "abbu behosh ho gaye hain")
+    assert "1122" in r["reply"]
 
 
 def test_cancel_flow(llm):

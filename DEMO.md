@@ -7,11 +7,11 @@ For the full stack (PostgreSQL, Redis, Docker, reminders, staff page at `/admin`
 
 ```
 browser (Next.js, :3000) ──/api/*──▶ FastAPI (:8000) ──▶ NLU: XLM-R, or baseline if no weights
-                                                     ├─▶ safety layer: emergency keyword → fixed 1122 reply (LLM not called)
+                                                     ├─▶ safety layer: emergency keyword → fixed 1122 advice on top (LLM still called)
                                                      ├─▶ Claude Haiku agent (llm_agent.py) ──tools──▶ clinic_db
                                                      │     guards in code: real slots only, yes-before-write,
                                                      │     no invented MB numbers
-                                                     └─▶ SQLite: departments, doctors, duty hours, appointments
+                                                     └─▶ SQLite: departments, hospitals, doctors, duty hours, appointments
 ```
 
 ## 1. Backend (Python 3.10+)
@@ -47,11 +47,19 @@ model understood, every tool call Claude made, and the guards that fired.
 ### How the Claude agent works (`llm_agent.py`)
 
 XLM-R still parses every message first, and Claude gets its intent, department, slots (with dates already
-resolved by `normalize.py`) and the keyword routing hint inside a `<context>` block. Claude then talks to the patient
-and calls tools: `search_slots`, `list_doctors`, `find_appointment`, `clinic_info`, `propose_booking` /
-`propose_cancel` / `propose_reschedule` and `confirm_pending`. The code keeps these guards, whatever Claude says:
+resolved by `normalize.py`) and the keyword routing hint inside a `<context>` block. XLM-R is a **hint, not a gate**:
+Claude always gets the patient's own words, the context marks XLM-R "low confidence" below 0.90, and the keyword
+routing hint is added even when XLM-R got the intent wrong. XLM-R decides something alone only at 0.90 or above (an
+XLM-R "confirm" without a yes word). Turns where XLM-R and Claude disagree (task or department) are written to
+`backend/data/xlmr_llm_disagreements.jsonl` (`MEDBOOK_DISAGREEMENT_LOG`, `off` to disable), so you can count how
+often XLM-R alone would have sent the patient the wrong way.
 
-- An emergency keyword stops the turn before Claude is called and sends the fixed 1122 reply.
+Claude then talks to the patient and calls tools: `search_slots`, `list_doctors`, `find_nearby_doctors`,
+`hospital_doctors`, `find_appointment`, `clinic_info`, `propose_booking` / `propose_cancel` / `propose_reschedule`
+and `confirm_pending`. The code keeps these guards, whatever Claude says:
+
+- An emergency keyword puts the fixed 1122 advice at the top of the reply. Claude still reads the message (a wrong
+  keyword hit can no longer swallow the real question) and is told not to book if it is a real emergency.
 - A booking can only use a `slot_id` that `search_slots` returned in this chat and that is still free.
 - Writing is two steps. `propose_*` checks the request (valid phone, booking exists and is not past, same
   department for a reschedule), and the system always shows the user a fixed summary. `confirm_pending` writes only
@@ -70,6 +78,21 @@ and calls tools: `search_slots`, `list_doctors`, `find_appointment`, `clinic_inf
 With $5 of credit that is several hundred demo chats. `python chat_cli.py --debug` prints the tokens used so far.
 
 The side panel shows the XLM-R output, every tool call with its result, and the guards that fired.
+
+### Doctors near the patient, and other hospitals (`directory.py`)
+
+Besides MedBook Clinic (16 doctors) the database holds a **synthetic** directory of 16 more Lahore hospitals with
+99 doctors: area, approximate coordinates, rating, experience, fee and duty hours, made with a fixed random seed.
+Their slots are computed and booked like the clinic's own, with the same guards.
+
+- "Mujhe nazdeek achha doctor chahiye": Claude asks the patient's area and **how many km** they can travel, then
+  calls `find_nearby_doctors`. Doctors inside the radius are ranked by `rating - 0.1 x km` (one rating point is worth
+  10 km), doctors with a free slot this week first. The first one is suggested first, with hospital, distance,
+  rating and next free time (bookable slot_id). Nobody in the radius: the nearest ones outside it.
+- "Defence Family Hospital mein kaun se doctor hain?": `hospital_doctors` lists every relevant doctor there with
+  days, hours, rating, fee and up to 3 free slots.
+- The chat page has a **Location** button (browser GPS) as an alternative to typing the area. `GET /api/hospitals`
+  lists the directory. Search, list and the staff page still default to MedBook Clinic.
 
 ## 2. Frontend (Node 18.18+)
 
@@ -245,9 +268,10 @@ XLM-R (37/37 template, 8/8 free-form), while the baseline misses 1 of 8 free-for
 non-emergencies are 3.6% with XLM-R and 0.7% with the baseline. Failed dialogues are saved next to the scores
 (`results/dialogue_sim/*_failures.jsonl`), and every routing change is listed in `results/dialogue_sim/routing_*.json`.
 
-**Model-only emergencies.** When the keyword rules fire (behosh, saans nahi aa rahi, zeher, ...) the bot stops
-everything and sends the user to 1122, and Claude is not called. When only XLM-R says emergency, the 1122 advice is
-put in front of Claude's reply, and Claude may still help book in case it is not urgent. Without this, XLM-R's false alarms
+**Model-only emergencies.** When the keyword rules fire (behosh, saans nahi aa rahi, zeher, ...) the 1122 advice is
+put at the top of the reply in code, any pending booking is dropped, and Claude is told it was shown and must not book
+if it is urgent now. When only XLM-R says emergency, the same advice is put in front of Claude's reply, and Claude may
+still help book in case it is not urgent. Without this, XLM-R's false alarms
 (for example "khana hazam nahi hota") were dead ends.
 
 ## 5. A 5-minute script for the mid evaluation
@@ -259,7 +283,9 @@ put in front of Claude's reply, and Claude may still help book in case it is not
    `03211234567` → correct it at the confirmation: `نہیں، پرسوں کر دیں` → `جی ہاں`.
 4. `MB-1042 cancel karni hai` → `haan`. Then `MB-7781 ko reschedule karna hai` → `agle somwar` → `subah` → `1` → `haan`.
 5. `Dr Kamran kab baithte hain?` (answered from the duty table, with the next free slot).
-6. Mid-booking, type `abbu behosh ho gaye hain`: the task is dropped and the user is sent to 1122.
+6. Mid-booking, type `abbu behosh ho gaye hain`: the 1122 advice comes first and nothing is booked.
+6b. New chat: `Johar Town ke qareeb dil ka achha doctor chahiye` → `5 km` → the nearest best cardiologist with
+   distance, rating and next free time. Then `Defence Family Hospital mein kaun kaun se doctor hain?`.
 7. Ask for a Sunday (`29 tareekh`): the bot says the clinic is closed and offers real alternatives.
 
 Seed bookings for the demo: MB-1042, MB-2210, MB-0087, MB-3315, MB-4521, MB-7781 (dates are set relative to the

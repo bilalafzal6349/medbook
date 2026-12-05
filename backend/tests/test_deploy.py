@@ -239,3 +239,30 @@ def test_admin_cancel_and_reminder_routes(api):
     assert isinstance(client.post("/api/admin/reminders/run").json()["sent"], list)
     assert client.post("/api/admin/reset-db").json()["ok"]
     assert client.get("/api/appointments").json()[0]["status"] == "booked"
+
+
+def test_hospital_directory_route_and_clinic_pages_unchanged(api):
+    main, client = api
+    hs = client.get("/api/hospitals").json()
+    assert hs[0]["name_roman"] == "MedBook Clinic" and hs[0]["doctors"] == 16 and len(hs) > 10
+    assert all(h["lat"] and h["lon"] and h["doctors"] for h in hs)
+    assert len(client.get("/api/doctors").json()) == 16           # side panel: MedBook Clinic only
+    sched = client.get("/api/admin/schedule", params={"day": "2026-11-24"}).json()
+    assert all(r["doctor"]["hospital_id"] == 1 for r in sched["doctors"])
+
+
+def test_chat_passes_browser_location(api, monkeypatch):
+    main, client = api
+    seen = {}
+
+    class Agent:
+        mode = "llm"
+
+        def handle(self, sid, text, location=None):
+            seen["loc"] = location
+            return {"reply": "ok"}
+    monkeypatch.setattr(main, "dm", Agent())
+    r = client.post("/api/chat", json={"text": "nazdeek doctor", "lat": 31.47, "lon": 74.27})
+    assert r.status_code == 200 and seen["loc"] == {"lat": 31.47, "lon": 74.27}
+    client.post("/api/chat", json={"text": "salam"})
+    assert seen["loc"] is None

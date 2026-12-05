@@ -1,11 +1,17 @@
 """LLM dialogue manager: an LLM runs the conversation, calling the clinic database through tools.
 
 Pipeline for every user message
-    1. XLM-R (nlu.py) parses the message: intent, department, slots. This always runs.
-    2. Safety layer: an emergency keyword stops everything and returns the Rescue 1122 reply.
-       The LLM is not called for that message.
+    1. XLM-R (nlu.py) parses the message: intent, department, slots. This always runs, but it is a HINT,
+       never a gate: the LLM always receives the patient's own words, so an XLM-R mistake cannot stop the
+       real question from reaching it. XLM-R decides something in code on its own only at or above
+       guards.XLMR_OVERRIDE_CONF (0.90). Turns where XLM-R and the LLM disagree are logged (see below).
+    2. Safety layer: an emergency keyword (or XLM-R's emergency intent) puts the fixed Rescue 1122 advice
+       at the top of the reply, in code. It adds an alert; it does not block: the LLM still reads the
+       message, is told the advice was shown, and must not book if it is a real emergency.
     3. The LLM gets the message plus the XLM-R output (as hints) and talks to the user. It reads and
-       writes the schedule only through the tools below, which call clinic_db.Clinic.
+       writes the schedule only through the tools below, which call clinic_db.Clinic. Besides MedBook
+       Clinic it can search a directory of other Lahore hospitals by distance (find_nearby_doctors) and
+       list one hospital's doctors with their free times (hospital_doctors); see directory.py.
     4. Guards in code (the LLM cannot talk its way past them):
          - Slots: a booking can only use a slot_id that search_slots returned in this chat and that is
            still free in the database. The LLM never types a doctor/day/time to book.
@@ -15,6 +21,12 @@ Pipeline for every user message
            XLM-R "confirm" intent).
          - Booking numbers: any MB-xxxx in the LLM's reply that is not in the database is removed.
          - The database keeps its own guards (row lock + UNIQUE index on doctor/day/time).
+
+XLM-R vs LLM disagreements
+    On a turn that starts a new request, the task the LLM settles on (book/cancel/...) is compared with
+    XLM-R's intent, and the department the LLM searched with XLM-R's department. A mismatch goes into the
+    trace and one JSON line per case into MEDBOOK_DISAGREEMENT_LOG (default backend/data/xlmr_llm_disagreements.jsonl),
+    so the cases where XLM-R would have been wrong as a gate can be counted for the report.
 
 This is the only dialogue manager (main.py, chat_cli.py, simulate.py). There is no rule-based fallback:
 without a key, make_dialogue_manager raises LLMNotConfigured and the API answers 503 with setup steps.
@@ -33,18 +45,31 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from clinic_db import normalize_phone, normalize_ref, now_pkt, valid_phone
-from guards import CONFUSED_RE, DONT_KNOW_RE, NO_RE, ROUTE_CONF_MIN, STOP_RE, YES_RE, looks_like_name
+import directory
+from directory import MAIN_HOSPITAL_ID
+from guards import (CONFUSED_RE, DONT_KNOW_RE, NO_RE, ROUTE_CONF_MIN, STOP_RE, XLMR_OVERRIDE_CONF, YES_RE,
+                    looks_like_name)
 from nlu import ROUTING_INTENTS
 from normalize import parse_date, parse_time
 from replies import CLINIC_FACTS, R, STATUS, WEEKDAY_NAMES, detect_lang, fmt_date, fmt_days, fmt_time, say
-from routing import route
+from routing import keyword_department, route
 from sessions import make_store
 
 DEFAULT_MODEL = "claude-haiku-5-5"
 MAX_TOOL_ROUNDS = 8          # LLM calls per user message, at most
 MAX_OFFERS = 4
 SEARCH_DAYS = 14
-YES_CONF_MIN = 0.50          # XLM-R "confirm" confidence that counts as a yes
+YES_CONF_MIN = XLMR_OVERRIDE_CONF   # XLM-R "confirm" counts as a yes on its own only when very sure
+NEARBY_MAX = 5               # doctors returned by find_nearby_doctors
+NEARBY_DAYS = 7              # "next free slot" looks this many days ahead
+HOSPITAL_SLOTS_PER_DOCTOR = 3
+MAX_RADIUS_KM = 50
+HERE_DIR = os.path.dirname(os.path.abspath(__file__))
+# XLM-R intent -> the LLM tasks that agree with it (for the disagreement log)
+INTENT_TASKS = {"book_appointment": {"book"}, "describe_symptom": {"book", "info"},
+                "doctor_availability": {"book", "info"}, "cancel_appointment": {"cancel"},
+                "reschedule_appointment": {"reschedule"}, "check_appointment": {"check"}, "clinic_info": {"info"}}
+DEPT_TOOLS = ("search_slots", "list_doctors", "find_nearby_doctors", "hospital_doctors")
 STUCK_ESCAPE_AFTER = 2       # failed answers to the same question before the way out is offered
 REF_IN_TEXT_RE = re.compile(r"\bMB-?\d{4}\b", re.I)
 TASKS = ["none", "book", "cancel", "reschedule", "check", "info"]
@@ -60,8 +85,9 @@ appointments, route a described symptom to the right department, and answer ques
 How to work
 - Every user message comes with a <context> block: the current date and time, the reply language, the
   output of the clinic's own NLU model (XLM-R: intent, department, slots, with dates already resolved),
-  and any pending action. Treat XLM-R as a strong hint, not as truth: if the user's words clearly say
-  something else, follow the words.
+  and any pending action. XLM-R is only a hint and it can be wrong. Always read the user's own words
+  first and decide from them; use XLM-R to fill gaps (resolved dates, phone numbers). When the context
+  marks XLM-R as "low confidence", rely on the words alone.
 - Use tools for every fact about doctors, slots, bookings, fees and timings. Never make up a doctor,
   a time, a fee or a booking number (MB-xxxx).
 - Booking needs: a department or doctor, a day, a time preference, the patient's name and an 11-digit
@@ -76,6 +102,20 @@ How to work
 - After confirm_pending succeeds, tell the user the booking number from the tool result.
 - Cancel / reschedule / check: get the booking number (MB-xxxx) or the phone number used to book, then
   find_appointment. Reschedule keeps the department; search slots for the new day and time.
+
+Doctors near the patient and other hospitals
+- MedBook Clinic (Gulberg) is the default: search_slots and list_doctors show its doctors unless you give
+  a hospital_id. Other Lahore hospitals are in the directory, found only through tools.
+- When the patient wants a doctor near them ("nazdeek", "qareeb", "ghar ke paas", "near me") or asks which
+  hospital is close: you need their area of Lahore (e.g. Johar Town, DHA, Model Town) and how far they can
+  travel. Ask for whichever is missing, in one question, e.g. "Aap kis area mein hain, aur kitne km tak
+  ja sakte hain (3, 5 ya 10 km)?". Never assume a radius. Then call find_nearby_doctors.
+- Suggest the first (recommended) doctor first: name, hospital, distance, rating and next free time. Then
+  mention one or two others in a line. If nobody is inside the radius, say so and offer the nearest ones
+  outside it or a bigger radius.
+- When the patient names a hospital, call hospital_doctors and show its doctors for their need (all of
+  them if no department is known) with their days and free times.
+- The slot_ids these tools return can be booked like any other (propose_booking).
 
 Routing a symptom (when the user describes a problem instead of naming a department)
 - Use the routing hint in the context. A child of 12 or under goes to pediatrics. Gynecology is only for
@@ -99,6 +139,9 @@ Safety
 - If the message sounds like an emergency (unconscious, not breathing, heavy bleeding, chest pain with
   sweating, stroke signs, poisoning, suicide talk), tell them to call 1122 or go to the nearest emergency
   department right away. Do not try to book in that case.
+- When the context says the 1122 advice was already shown, do not repeat it word for word. If it is a
+  real emergency now, only urge them to go or call right away. If the words show it is not urgent (an old
+  event, a follow-up visit), you may help with what they asked.
 
 Language and style
 - Reply in the language given in the context: "urdu" means Urdu script; "roman" means Roman Urdu with
@@ -120,19 +163,49 @@ TOOLS = [
      "description": "Free appointment slots, from the clinic database. Give a department or a doctor_id, and a "
                     "date range. Optionally a time window (24h HH:MM). Returns up to 4 slots spread over "
                     "days/doctors, each with a slot_id, and notes (e.g. doctor not on duty that day). If nothing "
-                    "is free in the range it looks up to 14 days further and says so.",
+                    "is free in the range it looks up to 14 days further and says so. A department search covers "
+                    "MedBook Clinic unless hospital_id is given; a doctor_id works for any hospital.",
      "input_schema": {"type": "object", "properties": {
          "department": {"type": "string", "enum": DEPT_KEYS},
          "doctor_id": {"type": "integer"},
+         "hospital_id": {"type": "integer", "description": "another hospital, from find_nearby_doctors or "
+                                                           "hospital_doctors; default MedBook Clinic (1)"},
          "date_from": {"type": "string", "description": "YYYY-MM-DD"},
          "date_to": {"type": "string", "description": "YYYY-MM-DD, inclusive; defaults to date_from"},
          "time_from": {"type": "string", "description": "HH:MM, 24h"},
          "time_to": {"type": "string", "description": "HH:MM, 24h"}},
          "required": ["date_from"]}},
     {"name": "list_doctors",
-     "description": "Doctors of the clinic (all, or one department) with id, names, duty days, hours and fee.",
+     "description": "Doctors of MedBook Clinic (all, or one department) with id, names, duty days, hours and fee. "
+                    "Give hospital_id for another hospital.",
      "input_schema": {"type": "object", "properties": {
-         "department": {"type": "string", "enum": DEPT_KEYS}}}},
+         "department": {"type": "string", "enum": DEPT_KEYS},
+         "hospital_id": {"type": "integer"}}}},
+    {"name": "find_nearby_doctors",
+     "description": "Doctors in hospitals within radius_km of the patient, best first: ranked by rating minus "
+                    "0.1 per km, doctors with a free slot in the next 7 days before those without. Each has "
+                    "hospital, distance_km, rating, experience, fee, duty days and next_free (with a slot_id that "
+                    "can be booked). Give the patient's area of Lahore as they wrote it (or lat/lon if the context "
+                    "has a shared location) and the radius they chose. Without a department it returns the "
+                    "hospitals in the radius and their best doctors. If nobody is inside the radius, it returns "
+                    "the nearest ones outside it.",
+     "input_schema": {"type": "object", "properties": {
+         "area": {"type": "string", "description": "patient's area, e.g. 'Johar Town', 'DHA', 'ماڈل ٹاؤن'"},
+         "lat": {"type": "number"}, "lon": {"type": "number"},
+         "radius_km": {"type": "number", "description": "how far the patient can travel, in km"},
+         "department": {"type": "string", "enum": DEPT_KEYS},
+         "date_from": {"type": "string", "description": "YYYY-MM-DD, default today"}},
+         "required": ["radius_km"]}},
+    {"name": "hospital_doctors",
+     "description": "One hospital by name (as the patient wrote it): its address, phone, and its doctors (all, or "
+                    "one department) with rating, fee, duty days and hours, and up to 3 free slots each in the "
+                    "date range, with slot_ids. If the name matches several or none, it lists the hospitals.",
+     "input_schema": {"type": "object", "properties": {
+         "hospital": {"type": "string"},
+         "department": {"type": "string", "enum": DEPT_KEYS},
+         "date_from": {"type": "string", "description": "YYYY-MM-DD, default today"},
+         "date_to": {"type": "string", "description": "YYYY-MM-DD, default date_from + 6 days"}},
+         "required": ["hospital"]}},
     {"name": "find_appointment",
      "description": "Look up existing bookings by booking number (MB-1234) or by the phone number used to book.",
      "input_schema": {"type": "object", "properties": {
@@ -335,6 +408,7 @@ class LLMState:
     repeats: int = 0
     usage: dict = field(default_factory=lambda: {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0,
                                                  "llm_calls": 0})
+    location: dict = None                             # {"label", "lat", "lon"} once the patient gave an area / GPS
 
 
 # ============================================================================ manager
@@ -352,26 +426,27 @@ class LLMDialogueManager:
         self.sessions.pop(session_id, None)
 
     # ------------------------------------------------------------------ one user message
-    def handle(self, session_id, text):
+    def handle(self, session_id, text, location=None):
+        """One user message. location: optional {"lat", "lon"} shared by the browser (used by find_nearby_doctors)."""
         st = self.sessions.get(session_id) or LLMState()
         st.turns += 1
         st.lang = detect_lang(text, st.lang)
         L = st.lang
+        if location and location.get("lat") is not None and location.get("lon") is not None:
+            st.location = {"label": "shared location", "lat": float(location["lat"]), "lon": float(location["lon"])}
         p = self.nlu.parse(text)
         trace, calls = [], []
         t0 = time.time()
+        task_at_start = st.task
 
-        # 1) safety layer: emergency keyword -> fixed reply, LLM not called
-        if p["rules"].get("emergency"):
-            reply = say("emergency", L)
-            trace.append(f"emergency keyword '{p['rules']['emergency']}': fixed 1122 reply, LLM not called")
-            st.pending, st.task, st.awaiting = None, None, None
-            st.messages += [self.provider.user_message(self._context(st, p, text)), self.provider.assistant_text(
-                json.dumps({"reply": reply, "task": "none", "awaiting": "none"}, ensure_ascii=False))]
-            return self._out(session_id, st, reply, p, trace, calls, t0)
-
+        # 1) safety layer: the fixed 1122 advice goes on top of the reply, in code. It is an alert, not a stop:
+        #    the LLM still reads the message (so a wrong keyword or XLM-R hit cannot swallow the real question).
         prefix = []
-        if p["intent"] == "emergency":   # model-only emergency: safety advice first, the LLM may still help
+        if p["rules"].get("emergency"):
+            prefix.append(say("emergency", L))
+            st.pending = None   # nothing gets confirmed on an emergency turn
+            trace.append(f"emergency keyword '{p['rules']['emergency']}': 1122 advice shown first, LLM still called")
+        elif p["intent"] == "emergency":   # model-only emergency
             prefix.append(say("emergency", L))
             trace.append(f"XLM-R says emergency ({p['intent_conf']:.2f}) without a keyword: 1122 advice shown first")
 
@@ -427,13 +502,47 @@ class LLMDialogueManager:
         reply = self._strip_invented_refs(reply, trace)
         if prefix:
             reply = "\n".join(prefix + [reply])
-        return self._out(session_id, st, reply, p, trace, calls, t0)
+        dis = self._disagreement(session_id, st, task_at_start, parsed["task"], p, text, calls, trace)
+        return self._out(session_id, st, reply, p, trace, calls, t0, dis)
 
-    def _out(self, sid, st, reply, p, trace, calls, t0):
+    def _out(self, sid, st, reply, p, trace, calls, t0, disagreement=None):
         reply = self._guard_repeat(st, reply, trace)
         self.sessions.save(sid, st)
         return {"reply": reply, "nlu": p, "state": self._public(st), "trace": trace, "tool_calls": calls,
-                "mode": "llm", "ms": round((time.time() - t0) * 1000)}
+                "disagreement": disagreement, "mode": "llm", "ms": round((time.time() - t0) * 1000)}
+
+    # ------------------------------------------------------------------ XLM-R vs LLM
+    def _disagreement(self, sid, st, task_at_start, llm_task, p, text, calls, trace):
+        """Where XLM-R (as a gate) would have sent the turn somewhere else than the LLM did. Logged, not acted on."""
+        out = {}
+        intent = (p["rules"].get("intent_override") or "").split(" -> ")[0] or p["intent"]
+        if task_at_start is None:   # only a new request can be compared with a single-message intent
+            ok = INTENT_TASKS.get(intent)
+            if llm_task != "none" and llm_task not in (ok or set()):
+                out["intent"] = {"xlmr": intent, "conf": round(p["intent_conf"], 3), "llm_task": llm_task}
+            elif llm_task == "none" and ok and p["intent_conf"] >= XLMR_OVERRIDE_CONF:
+                out["intent"] = {"xlmr": intent, "conf": round(p["intent_conf"], 3), "llm_task": llm_task}
+        used = [c["input"].get("department") for c in calls
+                if c["name"] in DEPT_TOOLS and not c["error"] and c["input"].get("department")]
+        if p.get("department") and used and p["department"] not in used:
+            out["department"] = {"xlmr": p["department"], "conf": round(p.get("department_conf", 0.0), 3),
+                                 "llm": used[0]}
+        if not out:
+            return None
+        trace.append("XLM-R and LLM disagree: " + "; ".join(
+            f"{k} XLM-R {v['xlmr']} ({v['conf']:.2f}) vs LLM {v.get('llm_task', v.get('llm'))}" for k, v in out.items()))
+        path = os.environ.get("MEDBOOK_DISAGREEMENT_LOG") or os.path.join(HERE_DIR, "data",
+                                                                          "xlmr_llm_disagreements.jsonl")
+        if path.lower() != "off":
+            try:
+                os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"time": now_pkt().isoformat(timespec="seconds"), "session": sid,
+                                        "turn": st.turns, "text": text, "engine": p.get("engine"), **out},
+                                       ensure_ascii=False) + "\n")
+            except OSError as e:
+                trace.append(f"disagreement log not written: {e}")
+        return out
 
     # ------------------------------------------------------------------ stuck / confused patients
     def _no_answer(self, st, text, p):
@@ -520,7 +629,9 @@ class LLMDialogueManager:
         lines = [f"now: {WEEKDAY_NAMES['roman'][today.weekday()]} {today.isoformat()} "
                  f"{now.hour:02d}:{now.minute:02d} (Pakistan time). Clinic closed on Sunday.",
                  f"reply_language: {st.lang}"]
-        x = f"XLM-R: intent={p['intent']} ({p['intent_conf']:.2f})"
+        intent = (p["rules"].get("intent_override") or "").split(" -> ")[0] or p["intent"]
+        band = "high confidence" if p["intent_conf"] >= XLMR_OVERRIDE_CONF else "low confidence, check the words"
+        x = f"XLM-R hint (may be wrong): intent={intent} ({p['intent_conf']:.2f}, {band})"
         if p.get("department"):
             x += f", department={p['department']} ({p.get('department_conf', 0):.2f})"
         lines.append(x)
@@ -536,7 +647,10 @@ class LLMDialogueManager:
             elif s["label"] == "PHONE":
                 extra = f" -> {normalize_phone(s['value'])}" + ("" if valid_phone(s["value"]) else " (not a valid mobile)")
             lines.append(f"  slot {s['label']}: '{s['value']}'{extra}")
-        if p["intent"] in ROUTING_INTENTS or any(s["label"] == "SYMPTOM" for s in p["slots"]):
+        # routing hint: also when XLM-R missed the intent but the words name a complaint (keywords), so a
+        # wrong intent cannot hide the symptom from the LLM
+        if p["intent"] in ROUTING_INTENTS or any(s["label"] == "SYMPTOM" for s in p["slots"]) \
+                or keyword_department(text)[0]:
             d, conf = (p.get("department"), p.get("department_conf", 0.0)) if p.get("department") \
                 else self.nlu.department_of(text)
             dept, how, why = route(text, d, conf, ROUTE_CONF_MIN)
@@ -545,9 +659,16 @@ class LLMDialogueManager:
         if did:
             doc = self.clinic.doctor(did)
             lines.append(f"doctor named: {doc['name_roman']} (id {did}, {doc['department']})")
-        if emergency_shown:
+        if p["rules"].get("emergency"):
+            lines.append(f"system: emergency word '{p['rules']['emergency']}' found; the 1122 advice was already "
+                         "shown above your reply. If this is an emergency now, do not book: urge them to call 1122 "
+                         "or go to the nearest emergency. Only if the words show it is not urgent, help.")
+        elif emergency_shown:
             lines.append("system: XLM-R flagged a possible emergency and the 1122 advice was already shown above "
                          "your reply. If it is not urgent you may help book.")
+        loc = getattr(st, "location", None)
+        if loc:
+            lines.append(f"patient location: {loc['label']} ({loc['lat']:.4f}, {loc['lon']:.4f})")
         for hint in self._stuck_hints(st, text, p):
             lines.append("system: " + hint)
         if st.pending:
@@ -557,6 +678,8 @@ class LLMDialogueManager:
 
     @staticmethod
     def _is_yes(text, p):
+        # an XLM-R "deny" at any confidence blocks a write (the safe direction: the LLM just asks again);
+        # an XLM-R "confirm" without a yes word only counts when XLM-R is very sure
         if NO_RE.search(text) or p["intent"] == "deny":
             return False
         if YES_RE.search(text):
@@ -579,9 +702,22 @@ class LLMDialogueManager:
             trace.append(f"{c.name} refused: {out['error']}")
         return out, err
 
+    def _doc_label(self, doc, L):
+        """'Dr. Ahmed Raza' for MedBook Clinic, 'Dr. Amna Awan (Defence Family Hospital)' elsewhere, so the
+        summary and the booking message always say where the visit is."""
+        name = doc["name_urdu"] if L == "urdu" else doc["name_roman"]
+        hid = doc.get("hospital_id") or MAIN_HOSPITAL_ID
+        if hid == MAIN_HOSPITAL_ID:
+            return name
+        h = self.clinic.hospital(hid)
+        return f"{name} ({h['name_urdu'] if L == 'urdu' else h['name_roman']})"
+
+    def _fee(self, doc):
+        return doc.get("fee") or self.clinic.department(doc["department"])["fee"]
+
     def _slot_view(self, s, L):
         doc = self.clinic.doctor(s["doctor_id"])
-        return {"doctor_id": doc["id"], "doctor": doc["name_urdu"] if L == "urdu" else doc["name_roman"],
+        return {"doctor_id": doc["id"], "doctor": self._doc_label(doc, L),
                 "department": doc["department"], "date": s["day"].isoformat(),
                 "day": fmt_date(s["day"], L), "time": fmt_time(s["start_min"], L)}
 
@@ -609,9 +745,13 @@ class LLMDialogueManager:
                 return {"error": f"no doctor with id {a['doctor_id']}; use list_doctors"}
             ids = [doc["id"]]
         elif a.get("department"):
-            ids = [d["id"] for d in self.clinic.doctors(a["department"])]
+            hid = int(a.get("hospital_id") or MAIN_HOSPITAL_ID)
+            if not self.clinic.hospital(hid):
+                return {"error": f"no hospital with id {hid}"}
+            ids = [d["id"] for d in self.clinic.doctors(a["department"], hospital_id=hid)]
             if not ids:
-                return {"error": f"unknown department {a['department']}"}
+                return {"error": f"no {a['department']} doctor at hospital {hid}" if hid != MAIN_HOSPITAL_ID
+                        else f"unknown department {a['department']}"}
         else:
             return {"error": "give a department or a doctor_id"}
         t0 = _minutes(a.get("time_from"), 0)
@@ -644,23 +784,156 @@ class LLMDialogueManager:
         return {"slots": [dict(slot_id=self._register(st, s), **self._slot_view(s, L)) for s in offers],
                 "notes": notes or None}
 
+    def _doctor_view(self, d, L):
+        duty = self.clinic.duty(d["id"])
+        hours = sorted({(x["start_min"], x["end_min"]) for x in duty})
+        v = {"id": d["id"], "name": d["name_urdu"] if L == "urdu" else d["name_roman"],
+             "name_roman": d["name_roman"], "department": d["department"],
+             "days": fmt_days([x["weekday"] for x in duty], L),
+             "hours": [f"{fmt_time(x, L)} - {fmt_time(y, L)}" for x, y in hours], "fee_pkr": self._fee(d)}
+        if d.get("rating") is not None:
+            v["rating"] = d["rating"]
+        if d.get("experience_years") is not None:
+            v["experience_years"] = d["experience_years"]
+        return v
+
+    def _hospital_view(self, h, L, km=None):
+        a = directory.AREAS[h["area"]]
+        v = {"hospital_id": h["id"], "hospital": h["name_urdu"] if L == "urdu" else h["name_roman"],
+             "area": a[1] if L == "urdu" else a[0], "address": h["address"], "phone": h["phone"],
+             "hospital_rating": h["rating"]}
+        if km is not None:
+            v["distance_km"] = round(km, 1)
+        return v
+
     def _t_list_doctors(self, st, a, turn, trace, sid):
         L = st.lang
-        out = []
-        for d in self.clinic.doctors(a.get("department")):
-            duty = self.clinic.duty(d["id"])
-            hours = sorted({(x["start_min"], x["end_min"]) for x in duty})
-            dept = self.clinic.department(d["department"])
-            out.append({"id": d["id"], "name": d["name_urdu"] if L == "urdu" else d["name_roman"],
-                        "name_roman": d["name_roman"], "department": d["department"],
-                        "days": fmt_days([x["weekday"] for x in duty], L),
-                        "hours": [f"{fmt_time(x, L)} - {fmt_time(y, L)}" for x, y in hours], "fee_pkr": dept["fee"]})
-        trace.append(f"list_doctors {a.get('department') or 'all'}: {len(out)}")
+        hid = int(a.get("hospital_id") or MAIN_HOSPITAL_ID)
+        if not self.clinic.hospital(hid):
+            return {"error": f"no hospital with id {hid}"}
+        out = [self._doctor_view(d, L) for d in self.clinic.doctors(a.get("department"), hospital_id=hid)]
+        trace.append(f"list_doctors {a.get('department') or 'all'} hospital {hid}: {len(out)}")
         return {"doctors": out}
+
+    # ---- other hospitals: by distance, or by name
+    def _patient_point(self, st, a):
+        """(label, lat, lon) from the tool's area or lat/lon, else the location already known in this chat."""
+        if a.get("lat") is not None and a.get("lon") is not None:
+            lat, lon = float(a["lat"]), float(a["lon"])
+            if not (23 <= lat <= 37.5 and 60 <= lon <= 78):
+                return None, {"error": "lat/lon is not in Pakistan"}
+            return {"label": a.get("area") or "shared location", "lat": lat, "lon": lon}, None
+        if a.get("area"):
+            key = directory.find_area(a["area"])
+            if not key:
+                return None, {"error": f"area '{a['area']}' not known. Ask for a nearby well-known area of Lahore.",
+                              "known_areas": directory.area_names(st.lang)}
+            ro, ur, lat, lon, _ = directory.AREAS[key]
+            return {"label": ur if st.lang == "urdu" else ro, "lat": lat, "lon": lon}, None
+        loc = getattr(st, "location", None)
+        if loc:
+            return loc, None
+        return None, {"error": "patient location unknown: ask which area of Lahore they are in"}
+
+    def _offer(self, st, s, L):
+        """A slot of a doctor already described: slot_id + date/day/time only."""
+        return dict(slot_id=self._register(st, s), date=s["day"].isoformat(), day=fmt_date(s["day"], L),
+                    time=fmt_time(s["start_min"], L))
+
+    def _next_free(self, st, doc_id, d0, days, L):
+        found = self.clinic.free_slots([doc_id], d0, d0 + timedelta(days=days - 1), limit=1)
+        return [self._offer(st, s, L) for s in found]
+
+    def _t_find_nearby_doctors(self, st, a, turn, trace, sid):
+        L = st.lang
+        radius = float(a["radius_km"])
+        if not 0 < radius <= MAX_RADIUS_KM:
+            return {"error": f"radius_km must be between 0 and {MAX_RADIUS_KM}"}
+        where, err = self._patient_point(st, a)
+        if err:
+            return err
+        st.location = where
+        today = now_pkt().date()
+        d0 = max(date.fromisoformat(a["date_from"]), today) if a.get("date_from") else today
+        dept = a.get("department")
+        hosp = {h["id"]: (h, directory.haversine_km(where["lat"], where["lon"], h["lat"], h["lon"]))
+                for h in self.clinic.hospitals()}
+        cands = []
+        for d in self.clinic.doctors(dept, hospital_id="all"):
+            h, km = hosp[d["hospital_id"]]
+            cands.append({"doc": d, "hospital": h, "km": km,
+                          "score": (d.get("rating") or 0) - directory.DISTANCE_PENALTY_PER_KM * km})
+        inside = [c for c in cands if c["km"] <= radius]
+        outside = sorted((c for c in cands if c["km"] > radius), key=lambda c: c["km"])
+
+        def view(c):
+            nxt = self._next_free(st, c["doc"]["id"], d0, NEARBY_DAYS, L)
+            v = {**self._doctor_view(c["doc"], L), **self._hospital_view(c["hospital"], L, c["km"]),
+                 "next_free": nxt[0] if nxt else None}
+            v["score"] = round(c["score"], 2)
+            return v
+
+        # best first; a doctor with no free slot this week goes after those who have one
+        ranked = sorted(inside, key=lambda c: -c["score"])
+        picked = []
+        for c in ranked:
+            v = view(c)
+            picked.append(v)
+            if len([x for x in picked if x["next_free"]]) >= NEARBY_MAX:
+                break
+        picked.sort(key=lambda v: (v["next_free"] is None, -v["score"]))
+        picked = picked[:NEARBY_MAX]
+        res = {"patient_location": where["label"], "radius_km": radius, "department": dept,
+               "doctors_in_radius": len(inside), "doctors": picked,
+               "recommended": picked[0] if picked else None}
+        if not dept:
+            seen = {}
+            for c in inside:
+                seen.setdefault(c["hospital"]["id"], c)
+            res["hospitals_in_radius"] = [self._hospital_view(c["hospital"], L, c["km"])
+                                          for c in sorted(seen.values(), key=lambda c: c["km"])]
+        if not picked:
+            res["note"] = f"no {dept or ''} doctor within {radius:g} km".replace("  ", " ")
+            res["nearest_outside_radius"] = [view(c) for c in outside[:3]]
+        trace.append(f"find_nearby_doctors {dept or 'any'} within {radius:g} km of {where['label']}: "
+                     f"{len(inside)} in radius, recommended "
+                     f"{picked[0]['name_roman'] + ' @ ' + str(picked[0]['hospital_id']) if picked else 'none'}")
+        return res
+
+    def _t_hospital_doctors(self, st, a, turn, trace, sid):
+        L = st.lang
+        matches = self.clinic.find_hospitals(a.get("hospital") or "")
+        if len(matches) != 1:
+            names = [h["name_urdu"] if L == "urdu" else h["name_roman"]
+                     for h in (matches or self.clinic.hospitals())]
+            trace.append(f"hospital_doctors '{a.get('hospital')}': {len(matches)} matches")
+            return {"error": ("several hospitals match; ask which one" if matches else
+                              f"no hospital called '{a.get('hospital')}' in the directory; ask which of these"),
+                    "hospitals": names}
+        h = matches[0]
+        today = now_pkt().date()
+        d0 = max(date.fromisoformat(a["date_from"]), today) if a.get("date_from") else today
+        d1 = date.fromisoformat(a["date_to"]) if a.get("date_to") else d0 + timedelta(days=6)
+        if d1 < d0:
+            d0, d1 = d1, d0
+        docs = self.clinic.doctors(a.get("department"), hospital_id=h["id"])
+        loc = getattr(st, "location", None)
+        km = directory.haversine_km(loc["lat"], loc["lon"], h["lat"], h["lon"]) if loc else None
+        out = []
+        for d in sorted(docs, key=lambda d: -(d.get("rating") or 0)):
+            free = self.clinic.free_slots([d["id"]], d0, d1, limit=200)
+            out.append({**self._doctor_view(d, L), "free_count": len(free),
+                        "free_slots": [self._offer(st, x, L) for x in _spread_days(free)]})
+        res = {**self._hospital_view(h, L, km), "from": d0.isoformat(), "to": d1.isoformat(), "doctors": out}
+        if not docs:
+            have = sorted({d["department"] for d in self.clinic.doctors(hospital_id=h["id"])})
+            res["note"] = f"no {a.get('department')} doctor here; departments: {', '.join(have)}"
+        trace.append(f"hospital_doctors {h['name_roman']} {a.get('department') or 'all'}: {len(out)} doctor(s)")
+        return res
 
     def _appt_view(self, a, L):
         doc = self.clinic.doctor(a["doctor_id"])
-        return {"ref": a["ref"], "doctor": doc["name_urdu"] if L == "urdu" else doc["name_roman"],
+        return {"ref": a["ref"], "doctor": self._doc_label(doc, L),
                 "doctor_id": doc["id"], "department": doc["department"], "date": a["day"].isoformat(),
                 "day": fmt_date(a["day"], L), "time": fmt_time(a["start_min"], L), "patient": a["patient_name"],
                 "status": a["status"], "status_text": STATUS[a["status"]][L],
@@ -724,7 +997,7 @@ class LLMDialogueManager:
             return {"error": "phone must be an 11-digit Pakistani mobile number starting with 03"}
         phone = normalize_phone(a["phone"])
         doc = self.clinic.doctor(slot["doctor_id"])
-        summary = say("confirm_book", L, doctor=doc["name_urdu"] if L == "urdu" else doc["name_roman"],
+        summary = say("confirm_book", L, doctor=self._doc_label(doc, L),
                       dept=self.clinic.department(doc["department"])["name_urdu" if L == "urdu" else "name_en"],
                       day=fmt_date(slot["day"], L), time=fmt_time(slot["start_min"], L), name=name, phone=phone)
         return self._propose(st, turn, trace, {
@@ -769,7 +1042,7 @@ class LLMDialogueManager:
             return {"error": "that is the current time of the booking"}
         old = self._appt_view(ap, L)
         summary = say("confirm_reschedule", L, ref=ap["ref"], old=f"{old['day']} {old['time']}",
-                      doctor=new_doc["name_urdu"] if L == "urdu" else new_doc["name_roman"],
+                      doctor=self._doc_label(new_doc, L),
                       day=fmt_date(slot["day"], L), time=fmt_time(slot["start_min"], L))
         return self._propose(st, turn, trace, {
             "action": "reschedule", "ref": ap["ref"], "doctor_id": slot["doctor_id"], "day": slot["day"].isoformat(),
@@ -846,6 +1119,23 @@ def _spread(slots, n):
         if len(picked) == n:
             break
     for s in slots:
+        if len(picked) >= n:
+            break
+        if s not in picked:
+            picked.append(s)
+    return sorted(picked, key=lambda s: (s["day"], s["start_min"]))
+
+
+def _spread_days(free, n=HOSPITAL_SLOTS_PER_DOCTOR):
+    """Up to n of one doctor's free slots, on different days where possible."""
+    picked, days = [], set()
+    for s in free:
+        if s["day"] not in days:
+            days.add(s["day"])
+            picked.append(s)
+        if len(picked) == n:
+            break
+    for s in free:
         if len(picked) >= n:
             break
         if s not in picked:

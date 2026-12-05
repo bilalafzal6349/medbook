@@ -3,6 +3,7 @@
 These are deliberately NOT left to the LLM:
   YES_RE / NO_RE         decide in code whether the user's message is a yes before anything is written
   ROUTE_CONF_MIN         below this XLM-R department confidence, the routing hint is General Physician
+  XLMR_OVERRIDE_CONF     XLM-R decides something on its own only at this confidence or above
   department_from_name   'skin specialist' / 'دل کے ڈاکٹر' / 'ENT' -> department key (lexicon + keywords)
   DONT_KNOW_RE / CONFUSED_RE / STOP_RE   the patient cannot answer, is lost, or wants to stop
   looks_like_name        'nahi pata', 'kya hua', 'no' are never booked as a patient's name
@@ -15,6 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "data_gen"))
 from lexicons import DEPARTMENT_NAMES  # noqa: E402
 
 ROUTE_CONF_MIN = 0.40          # below this, route to General Physician instead of a specialist
+# XLM-R is a hint to the LLM, never a gate. Only at or above this confidence may its output decide something
+# in code on its own (today: an XLM-R "confirm" counts as the user's yes even when YES_RE does not match).
+XLMR_OVERRIDE_CONF = 0.90
 
 YES_RE = re.compile(r"^\W*(ji|jee|g|haan|han|haa|ha|yes|yeah|yep|ok|okay|theek|thik|thk|sahi|done|kar do|kar dein|"
                     r"zaroor|bilkul|confirm|جی|ہاں|ٹھیک|درست|بالکل|ضرور|صحیح|اوکے)\b", re.I)

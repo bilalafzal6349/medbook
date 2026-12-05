@@ -10,10 +10,14 @@ department. Owner: m bilal. Reports and the user talk in simple English or Roman
 browser (Next.js :3000) ──/api/*──▶ FastAPI backend (:8000, backend/main.py)
    1. nlu.py        XLM-R joint model (intent, department, BIO slots); TF-IDF/CRF baseline if no torch/weights
                     + rules: emergency keywords, phone and MB-xxxx regex, doctor names from the DB
-   2. safety layer  emergency keyword -> fixed Rescue 1122 reply, Claude is NOT called (llm_agent.py)
+                    XLM-R is a HINT, never a gate: Claude always gets the raw text; XLM-R decides alone only at
+                    >= guards.XLMR_OVERRIDE_CONF (0.90); XLM-R/Claude disagreements -> MEDBOOK_DISAGREEMENT_LOG
+   2. safety layer  emergency keyword (or XLM-R emergency) -> fixed Rescue 1122 advice on top of the reply,
+                    in code; Claude is still called and told not to book (an alert, not a block)
    3. Claude Haiku  llm_agent.py: the ONLY dialogue manager. Gets the message + a <context> block
                     (date/time, reply language, XLM-R output, resolved dates/times, routing hint, pending action)
-                    and calls tools: search_slots, list_doctors, find_appointment, clinic_info,
+                    and calls tools: search_slots, list_doctors, find_nearby_doctors, hospital_doctors,
+                    find_appointment, clinic_info,
                     propose_booking / propose_cancel / propose_reschedule, confirm_pending
    4. guards (code) only slot_ids returned by search_slots; propose -> fixed summary -> confirm_pending writes only
                     if the user's NEXT message is a yes (guards.py YES_RE/NO_RE or XLM-R "confirm");
@@ -71,13 +75,14 @@ python simulate.py --n 30 --freeform       # PAID: same with free-form openers
 | --- | --- |
 | `backend/main.py` | FastAPI routes: chat, voice, tts, doctors, appointments, staff `/api/admin/*` |
 | `backend/llm_agent.py` | Claude agent: system prompt, tool schemas, providers, guards, `make_dialogue_manager` |
-| `backend/guards.py` | YES_RE / NO_RE, ROUTE_CONF_MIN, `department_from_name` (shared by the agent and eval scripts) |
+| `backend/guards.py` | YES_RE / NO_RE, ROUTE_CONF_MIN, XLMR_OVERRIDE_CONF, `department_from_name` (shared by the agent and eval scripts) |
+| `backend/directory.py` | synthetic hospital directory (17 hospitals incl. MedBook Clinic, 115 doctors), Lahore areas, haversine |
 | `backend/local_env.py` | loads `backend/.env` |
 | `backend/check_llm.py` | key check |
 | `backend/nlu.py` | XLM-R / baseline engines + rule layer; `parse()` returns intent, department, slots, `rules` |
 | `backend/normalize.py` | Urdu/Roman date and time parsing (kal, parson, agle somwar, saade 9, Zuhr ke baad) |
 | `backend/routing.py` | keyword backstop for symptom -> department, child age rule (12 or under -> pediatrics) |
-| `backend/clinic_db.py`, `db.py` | schedule, bookings, reminders; SQLite or PostgreSQL |
+| `backend/clinic_db.py`, `db.py` | schedule, bookings, reminders, hospitals; SQLite or PostgreSQL. `doctors()` = MedBook Clinic only unless `hospital_id` |
 | `backend/sessions.py` | per-chat state (`LLMState`, pickled) in memory or Redis |
 | `backend/replies.py` | fixed texts the code shows (confirmation summaries, booked/cancelled, 1122, formatting) |
 | `backend/voice.py`, `voice_eval.py` | Whisper speech-to-text, MMS-TTS Urdu speech, voice evaluation |
