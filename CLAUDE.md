@@ -17,6 +17,8 @@ browser (Next.js :3000) ──/api/*──▶ FastAPI backend (:8000, backend/ma
                     Claude ALSO checks every message itself: its JSON has "emergency"; true -> same fixed 1122
                     advice, pending booking dropped, task ended (in code). Keyword alert stays as a safety net;
                     keyword/XLM-R vs Claude emergency mismatches are logged like other disagreements
+                    Scope: health/clinic only. Claude's JSON has "off_topic"; true -> code shows the fixed
+                    replies.R["off_topic"] refusal instead of Claude's text, booking in progress kept
    3. Claude Haiku  llm_agent.py: the ONLY dialogue manager. Gets the message + a <context> block
                     (date/time, reply language, XLM-R output, resolved dates/times, routing hint, pending action)
                     and calls tools: search_slots, list_doctors, find_nearby_doctors, hospital_doctors,

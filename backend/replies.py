@@ -73,6 +73,14 @@ R = {
                  "Dawai ya tashkhees ke liye doctor se mashwara karein.",
         "urdu": "معذرت، میں صرف اپائنٹمنٹ اور کلینک کی معلومات میں مدد کر سکتا ہوں۔ "
                 "دوائی یا تشخیص کے لیے ڈاکٹر سے مشورہ کریں۔"},
+    # fixed refusal when Claude flags a message as not about health / the clinic (llm_agent.py "off_topic")
+    "off_topic": {
+        "roman": "Maaf kijiye, main sirf sehat aur clinic se mutaliq sawalon mein madad karta hoon: appointment "
+                 "book, cancel ya reschedule karna, sahi doctor ya department dhoondna, nazdeek hospital, "
+                 "timings aur fees. Aap ki sehat ke baare mein main kya madad kar sakta hoon?",
+        "urdu": "معذرت، میں صرف صحت اور کلینک سے متعلق سوالوں میں مدد کرتا ہوں: اپائنٹمنٹ بک، منسوخ یا تبدیل "
+                "کرنا، صحیح ڈاکٹر یا شعبہ ڈھونڈنا، قریبی ہسپتال، اوقات اور فیس۔ آپ کی صحت کے بارے میں میں کیا "
+                "مدد کر سکتا ہوں؟"},
     "not_understood": {
         "roman": "Maaf kijiye, samajh nahi aaya. Aap appointment book, cancel, reschedule ya check kar sakte hain.",
         "urdu": "معذرت، سمجھ نہیں آیا۔ آپ اپائنٹمنٹ بک، منسوخ، تبدیل یا چیک کر سکتے ہیں۔"},

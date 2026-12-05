@@ -266,3 +266,32 @@ def test_no_emergency_anywhere_no_alert(dm):
     dm.provider.add(("final", "Kis din?", "book", "DATE", False))
     r = dm.handle("s", "skin specialist ka time chahiye")
     assert "1122" not in r["reply"] and (r["disagreement"] or {}).get("emergency") is None
+
+
+# ---------------------------------------------------------------- scope: health and the clinic only
+def test_off_topic_gets_fixed_refusal_roman_and_urdu(dm):
+    dm.provider.add(("final", "def add(a, b): return a + b", "none", "none", False, True))
+    r = dm.handle("s", "python mein do numbers add karne ka code likh do")
+    assert "def add" not in r["reply"] and r["reply"].startswith("Maaf kijiye, main sirf sehat")
+    assert any("off topic" in t for t in r["trace"])
+    dm.provider.add(("final", "پاکستان کا دارالحکومت اسلام آباد ہے", "none", "none", False, True))
+    r = dm.handle("u", "پاکستان کا دارالحکومت کیا ہے؟")
+    assert "اسلام آباد" not in r["reply"] and r["reply"].startswith("معذرت، میں صرف صحت")
+
+
+def test_off_topic_mid_booking_keeps_the_booking(dm):
+    dm.provider.add(("final", "Patient ka naam bata dein.", "book", "PATIENT_NAME"))
+    dm.handle("s", "kal skin specialist ko dikhana hai")
+    dm.provider.add(("final", "Kal cricket match Pakistan jeeta", "none", "none", False, True))
+    r = dm.handle("s", "kal ka match kaun jeeta?")
+    assert "cricket" not in r["reply"] and "appointment book kar raha hoon" in r["reply"]
+    assert r["state"]["task"] == "book" and r["state"]["awaiting"] == "PATIENT_NAME"
+
+
+def test_emergency_beats_off_topic_and_health_questions_pass(dm):
+    dm.provider.add(("final", "Foran 1122 par call karein", "none", "none", True, True))
+    r = dm.handle("s", "dost ne bohat saari neend ki goliyan kha li hain")
+    assert "1122" in r["reply"] and "main sirf sehat" not in r["reply"]
+    dm.provider.add(("final", "Ji, blood test se pehle 8 se 10 ghante kuch na khayen.", "none", "none", False, False))
+    r = dm.handle("t", "blood test se pehle khali pait aana hai?")
+    assert "8 se 10 ghante" in r["reply"]

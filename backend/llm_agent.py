@@ -12,6 +12,9 @@ Pipeline for every user message
        When it says true, the code adds the same fixed 1122 advice (if not already shown), drops any pending
        booking and ends the task, even if no keyword matched. Keywords stay as an extra safety net: a keyword
        hit keeps its alert even if the LLM says false. Keyword/XLM-R vs LLM emergency mismatches are logged.
+    Scope: the bot only answers health and clinic questions. The LLM sets "off_topic": true for anything else
+    (general chat, coding, homework, politics, ...) and the code then replaces its reply with a fixed, polite
+    refusal in the patient's script (replies.R["off_topic"]), keeping any booking in progress where it was.
     3. The LLM gets the message plus the XLM-R output (as hints) and talks to the user. It reads and
        writes the schedule only through the tools below, which call clinic_db.Clinic. Besides MedBook
        Clinic it can search a directory of other Lahore hospitals by distance (find_nearby_doctors) and
@@ -126,6 +129,17 @@ Routing a symptom (when the user describes a problem instead of naming a departm
   women. When unsure, use general_physician; never guess a specialist.
 - Do not diagnose or suggest medicines. For medical advice say a doctor will help at the visit.
 
+Scope: health and the clinic only
+- You only help with health and medical care: appointments, symptoms and which doctor or department to see,
+  doctors and hospitals, clinic timings, fees and location, emergencies, and simple questions about a
+  visit (what to bring, fasting before a test). Greetings, thanks, goodbye and answers to your own
+  questions (a name, a phone number, "haan", "2") are in scope. So is a confused patient.
+- Anything else is off topic: general knowledge, news, politics, religion debates, sports, coding or
+  computers, homework or essays, jokes and stories, shopping, money, travel, writing messages unrelated
+  to health, questions about yourself beyond being the clinic assistant. Set "off_topic": true and keep
+  the reply short; the system replaces it with a fixed polite refusal. Do not answer the off-topic part
+  even partly. If a message mixes both, set "off_topic": false and answer only the health part.
+
 When the patient is stuck (the context says so)
 - "user cannot answer X" ("nahi pata", "pata nahi", "yaad nahi"): never take those words as the answer.
   For the patient's name or phone, say plainly that you cannot book without it and why (the booking and
@@ -163,7 +177,8 @@ Output
   {"reply": "<what to say to the user>", "task": one of none|book|cancel|reschedule|check|info,
    "awaiting": what you are waiting for: none|DEPARTMENT|DATE|TIME|PATIENT_NAME|PHONE|APPOINTMENT_ID|
    slot_choice|confirm|task_for_ref|other,
-   "emergency": true only if your own judgement is that this message describes an emergency now}
+   "emergency": true only if your own judgement is that this message describes an emergency now,
+   "off_topic": true only if the message is not about health, medical care or the clinic}
   Use task "none" and awaiting "none" when nothing is in progress (for example after a booking is done)."""
 
 DEPT_KEYS = ["general_physician", "cardiology", "dermatology", "ent", "gastroenterology", "orthopedics",
@@ -253,8 +268,9 @@ REPLY_SCHEMA = {"type": "object", "properties": {
     "reply": {"type": "string"},
     "task": {"type": "string", "enum": TASKS},
     "awaiting": {"type": "string", "enum": AWAITING},
-    "emergency": {"type": "boolean"}},
-    "required": ["reply", "task", "awaiting", "emergency"], "additionalProperties": False}
+    "emergency": {"type": "boolean"},
+    "off_topic": {"type": "boolean"}},
+    "required": ["reply", "task", "awaiting", "emergency", "off_topic"], "additionalProperties": False}
 
 
 # ============================================================================ providers
@@ -497,8 +513,18 @@ class LLMDialogueManager:
         reply = parsed["reply"]
         if not reply and turn["done"] is None and turn["proposed"] is None:
             reply = say("not_understood", L)
+        task_before, awaiting_before = st.task, st.awaiting
         st.task = None if parsed["task"] == "none" else parsed["task"]
         st.awaiting = None if parsed["awaiting"] == "none" else parsed["awaiting"]
+        if parsed["off_topic"] and not parsed["emergency"] and not prefix \
+                and turn["proposed"] is None and turn["done"] is None:
+            # scope guard in code: the LLM's text is never shown for an off-topic message
+            reply = say("off_topic", L)
+            st.task, st.awaiting = task_before, awaiting_before   # a booking in progress stays where it was
+            for key in (f"explain_task_{task_before}", f"explain_{awaiting_before}"):
+                if task_before and key in R:   # remind where the booking stands
+                    reply += "\n" + say(key, L)
+            trace.append("guard: LLM marked the message off topic, fixed refusal shown")
         if parsed["emergency"]:   # the LLM's own emergency check: same fixed advice, booking stopped, in code
             if not prefix:
                 prefix.append(say("emergency", L))
@@ -1177,7 +1203,7 @@ def _spread_days(free, n=HOSPITAL_SLOTS_PER_DOCTOR):
 
 def parse_final(text):
     """The LLM's last message as {"reply", "task", "awaiting", "emergency"}. Plain text (no JSON) is the reply."""
-    out = {"reply": "", "task": "none", "awaiting": "none", "emergency": False}
+    out = {"reply": "", "task": "none", "awaiting": "none", "emergency": False, "off_topic": False}
     if not text:
         return out
     t = text.strip()
@@ -1190,6 +1216,7 @@ def parse_final(text):
                 out["task"] = d.get("task") if d.get("task") in TASKS else "none"
                 out["awaiting"] = d.get("awaiting") if d.get("awaiting") in AWAITING else "other"
                 out["emergency"] = d.get("emergency") is True
+                out["off_topic"] = d.get("off_topic") is True
                 return out
         except json.JSONDecodeError:
             pass

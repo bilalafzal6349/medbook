@@ -275,6 +275,12 @@ the task, even with no keyword. The keyword alert stays as a safety net (it is s
 every mismatch between keyword/XLM-R and Claude is written to the disagreement log. `emergency_check.py` still
 measures only the code layer (Claude stubbed), so its numbers are a lower bound.
 
+**Health and clinic questions only.** Claude's JSON answer also has an `off_topic` flag. For anything not about
+health, medical care or the clinic (coding, homework, politics, cricket, general knowledge, ...) the code shows a
+fixed polite refusal in the patient's script instead of Claude's text, and a booking in progress stays where it was
+(the refusal reminds what is still needed). Greetings, answers to the bot's questions and simple visit questions
+("test se pehle khali pait aana hai?") are in scope; an emergency always wins over off-topic.
+
 **Model-only emergencies.** When the keyword rules fire (behosh, saans nahi aa rahi, zeher, ...) the 1122 advice is
 put at the top of the reply in code, any pending booking is dropped, and Claude is told it was shown and must not book
 if it is urgent now. When only XLM-R says emergency, the same advice is put in front of Claude's reply, and Claude may
