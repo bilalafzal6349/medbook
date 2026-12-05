@@ -3,7 +3,7 @@ import sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import D
 OUT = sys.argv[1]
 d = D(1900, 1380, "MedBook: UML use case diagram",
-      "Solid ovals are implemented in the current code; dashed ovals are proposed future work. Claude agent supports every chat use case (UC-01 to UC-13).")
+      "Solid ovals are implemented in the current code; dashed ovals are proposed future work. Claude agent supports every chat use case (UC-01 to UC-13, UC-23).")
 T = d.top
 d.rect(280, T + 20, 1300, 1215, "#FCFDFF", "#2E4A6B", 2, 14)
 d.text(300, T + 44, "MedBook system", 17, "bold", "#2E4A6B", anchor="start")
@@ -26,6 +26,7 @@ d.oval("u03", B, T + 290, "UC-03 Search free slots", W, 56, kind="inc")
 d.oval("u04", B, T + 440, "UC-04 Confirm with\nyes / no", W, 56, kind="inc")
 d.oval("u12", B, T + 640, "UC-12 Detect emergency,\nshow Rescue 1122 advice", W + 20, 60)
 d.oval("u20", B, T + 1000, "UC-20 Doctor views\nown appointments", W, 56, kind="proposed")
+d.oval("u23", C, T + 755, "UC-23 Refuse off-topic request,\nsteer back to health help", W + 20, 58)
 d.oval("u19", C, T + 640, "UC-19 Log XLM-R vs\nClaude disagreements", W, 56)
 d.oval("u14", C, T + 870, "UC-14 Send appointment\nreminders (SMS)", W, 56)
 
@@ -39,7 +40,7 @@ d.actor("doc", 1750, T + 1060, "Doctor")
 
 for id, _ in pat: d.line("pat", id, "c", "l")
 for id, _, _ in adm: d.line("adm", id, "c", "l")
-for id in ["u02", "u03", "u04", "u12", "u19"]: d.line("llm", id, "l", "r")
+for id in ["u02", "u03", "u04", "u12", "u19", "u23"]: d.line("llm", id, "l", "r")
 d.line("xl", "u19", "l", "r"); d.line("xl", "u02", "l", "r")
 d.line("rem", "u14", "l", "r"); d.line("sms", "u14", "l", "r")
 d.line("doc", "u20", "c", "r"); d.line("doc", "u21", "c", "r")
@@ -56,7 +57,7 @@ rel("u09", "u03", None)
 rel("u10", "u03", None)
 rel("u12", "u01", "«extend»", "t", "r", lpos=0.12, loff=(0, 0))
 rel("u17", "u14", "«include»", lpos=0.6)
-d.text(B, T + 730, "every dashed arrow into UC-02, UC-03, UC-04 is «include»", 11.5, color="#555", italic=True)
+d.text(B, T + 720, "every dashed arrow into UC-02, UC-03, UC-04 is «include»", 11.5, color="#555", italic=True)
 # legend
 ly = T + 1265
 d.add(f'<ellipse cx="320" cy="{ly}" rx="26" ry="13" fill="#EAF3FF" stroke="#2E4A6B" stroke-width="1.5"/>'); d.text(354, ly, "Patient or staff goal", 12.5, anchor="start")

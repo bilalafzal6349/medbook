@@ -19,8 +19,8 @@ d.box("r1", R, o + 840, "Reply: call 1122 or go to the\nnearest emergency now.\n
 d.end("ee", R, o + 940)
 d.dec("d3", M, o + 840, "1122 already shown\nby keyword?", w=190, h=92)
 d.box("k1", L, o + 840, "Advice stays (safety net);\nClaude may still help if not\nurgent (\"pichle saal ...\")", "guard", w=230, h=70)
-d.box("n1", M, o + 960, "Normal reply: booking or\nother task continues", "bot", w=250, h=56)
-d.end("ne", M, o + 1050)
+d.box("n1", M, o + 965, "Normal reply: health / clinic task\ncontinues; off-topic gets the\nfixed polite refusal", "bot", w=270, h=72)
+d.end("ne", M, o + 1060)
 A = d.arrow
 A("s", "m1", "b", "t"); A("m1", "m2", "b", "t"); A("m2", "d1", "b", "t")
 A("d1", "e1", lab="yes", lpos=0.4); A("d1", "c1", "b", "t", lab="no", lpos=0.45, loff=(16, 0))
