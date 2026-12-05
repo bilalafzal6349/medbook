@@ -13,7 +13,7 @@ from nlu import NLU
 
 
 class Scripted:
-    """Plays back LLM steps. Each step is ("tools", [(name, args), ...]) or ("final", reply, task, awaiting).
+    """Plays back LLM steps. Each step is ("tools", [(name, args), ...]) or ("final", reply, task, awaiting[, emergency[, off_topic]]).
     An args value may be a function of the previous tool outputs (to use a slot_id the search returned)."""
     name, model = "scripted", "scripted"
 
@@ -33,7 +33,9 @@ class Scripted:
             calls = [ToolCall(f"c{self.calls}_{i}", n, a(self.outputs) if callable(a) else a)
                      for i, (n, a) in enumerate(step[1])]
             return Step("", calls, {"role": "assistant", "content": "tools"}, {"input": 100, "output": 10})
-        text = json.dumps({"reply": step[1], "task": step[2], "awaiting": step[3]})
+        text = json.dumps({"reply": step[1], "task": step[2], "awaiting": step[3],
+                           "emergency": step[4] if len(step) > 4 else False,
+                           "off_topic": step[5] if len(step) > 5 else False})
         return Step(text, [], {"role": "assistant", "content": text}, {"input": 100, "output": 20})
 
     def user_message(self, text):
@@ -138,9 +140,21 @@ def test_invented_ref_removed(llm):
     assert "MB-9999" not in r["reply"] and "MB-1042" in r["reply"]
 
 
-def test_emergency_keyword_skips_llm(llm):
+def test_emergency_keyword_alerts_first_and_still_reaches_llm(llm):
+    """The keyword adds the fixed 1122 advice in code; it no longer swallows the message (XLM-R/rules = hint)."""
+    llm.provider.add(("final", "Foran emergency jayen.", "none", "none"))
     r = llm.handle("s", "abbu behosh ho gaye hain")
-    assert "1122" in r["reply"] and llm.provider.calls == 0
+    assert r["reply"].startswith("Ye emergency lag rahi hai") and "1122" in r["reply"]
+    assert llm.provider.calls == 1 and "Foran emergency jayen." in r["reply"]
+    assert "emergency word" in last_context(llm) and "abbu behosh ho gaye hain" in last_context(llm)
+
+
+def test_emergency_alert_survives_llm_error(llm):
+    def boom(*a):
+        raise RuntimeError("network down")
+    llm.provider.chat = boom
+    r = llm.handle("s", "abbu behosh ho gaye hain")
+    assert "1122" in r["reply"]
 
 
 def test_cancel_flow(llm):
@@ -190,7 +204,8 @@ def test_key_set_gives_the_haiku_agent(nlu, tmp_path, monkeypatch):
 
 def test_parse_final():
     assert parse_final('{"reply": "hi", "task": "book", "awaiting": "DATE"}') == \
-        {"reply": "hi", "task": "book", "awaiting": "DATE"}
+        {"reply": "hi", "task": "book", "awaiting": "DATE", "emergency": False, "off_topic": False}
+    assert parse_final('{"reply": "1122", "task": "none", "awaiting": "none", "emergency": true}')["emergency"]
     assert parse_final("plain text")["reply"] == "plain text"
 
 

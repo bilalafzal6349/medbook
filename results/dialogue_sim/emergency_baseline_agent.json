@@ -12,5 +12,5 @@
     "false_alarm_rate": 0.007
   },
   "engine": "baseline",
-  "layer": "code-level safety layer of llm_agent.py (keyword stop + XLM-R emergency intent), LLM stubbed"
+  "layer": "code-level safety layer of llm_agent.py (keyword alert + XLM-R emergency intent), LLM stubbed"
 }

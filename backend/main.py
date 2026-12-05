@@ -7,11 +7,12 @@ Needs ANTHROPIC_API_KEY in backend/.env. Without it the server still starts (sta
 
 Endpoints
     GET  /api/health                  which NLU engine is loaded, voice on/off
-    POST /api/chat    {session_id, text}   -> reply, NLU output, dialogue state, decision trace
+    POST /api/chat    {session_id, text, lat?, lon?}   -> reply, NLU output, dialogue state, decision trace
                                           + tool_calls (see llm_agent.py)
     POST /api/reset   {session_id}
     POST /api/voice   multipart: audio (+ session_id)  -> transcript + same as /api/chat  (voice.py, Whisper)
     POST /api/tts     {text}  Urdu-script text -> audio/wav  (voice.py, MMS-TTS)
+    GET  /api/hospitals               hospital directory (synthetic), used by find_nearby_doctors / hospital_doctors
     GET  /api/doctors, /api/appointments   for the demo side panel (phones masked if MEDBOOK_ADMIN_TOKEN is set)
   Staff (header X-Admin-Token when MEDBOOK_ADMIN_TOKEN is set; open in the laptop demo)
     GET  /api/admin/schedule?day=YYYY-MM-DD every doctor's slots that day: free / booked (patient) / past
@@ -70,6 +71,8 @@ if os.environ.get("MEDBOOK_VOICE_PRELOAD") == "1":
 class ChatIn(BaseModel):
     text: str
     session_id: str | None = None
+    lat: float | None = None   # optional browser location, for "doctor near me" (find_nearby_doctors)
+    lon: float | None = None
 
 
 class ResetIn(BaseModel):
@@ -104,7 +107,8 @@ def chat(body: ChatIn):
     if not text:
         raise HTTPException(400, "empty message")
     sid = body.session_id or uuid.uuid4().hex
-    return jsonable({"session_id": sid, **agent.handle(sid, text[:500])})
+    loc = {"lat": body.lat, "lon": body.lon} if body.lat is not None and body.lon is not None else None
+    return jsonable({"session_id": sid, **agent.handle(sid, text[:500], location=loc)})
 
 
 @app.post("/api/reset")
@@ -157,6 +161,19 @@ async def tts(body: TTSIn):
     except ValueError:
         raise HTTPException(415, "Nothing to say in this text.")
     return Response(content=wav, media_type="audio/wav", headers={"Cache-Control": "max-age=3600"})
+
+
+@app.get("/api/hospitals")
+def hospitals():
+    """Hospital directory (synthetic demo data, see directory.py) with doctor counts per department."""
+    out = []
+    for h in clinic.hospitals():
+        docs = clinic.doctors(hospital_id=h["id"])
+        depts = {}
+        for d in docs:
+            depts[d["department"]] = depts.get(d["department"], 0) + 1
+        out.append({**h, "doctors": len(docs), "departments": depts})
+    return out
 
 
 @app.get("/api/doctors")

@@ -18,6 +18,8 @@ sys.path.insert(0, str(HERE.parent / "data_gen"))
 from lexicons import DOCTORS  # noqa: E402
 
 from db import INTEGRITY_ERRORS, Database  # noqa: E402
+import directory  # noqa: E402
+from directory import MAIN_HOSPITAL_ID  # noqa: E402
 
 DB_PATH = Path(os.environ.get("MEDBOOK_DB", HERE / "data" / "clinic.db"))
 PKT = timezone(timedelta(hours=5))   # Pakistan has no daylight saving
@@ -47,8 +49,12 @@ GP_EXTRA = ([1, 3, 5], 16, 20)      # second GP also Tue/Thu/Sat evening
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS departments (
     key TEXT PRIMARY KEY, name_en TEXT, name_roman TEXT, name_urdu TEXT, fee INTEGER);
+CREATE TABLE IF NOT EXISTS hospitals (
+    id INTEGER PRIMARY KEY, name_roman TEXT, name_urdu TEXT, area TEXT, address TEXT, lat REAL, lon REAL,
+    phone TEXT, rating REAL);
 CREATE TABLE IF NOT EXISTS doctors (
-    id INTEGER PRIMARY KEY, name_roman TEXT, name_urdu TEXT, department TEXT REFERENCES departments(key));
+    id INTEGER PRIMARY KEY, name_roman TEXT, name_urdu TEXT, department TEXT REFERENCES departments(key),
+    hospital_id INTEGER DEFAULT 1, rating REAL, experience_years INTEGER, fee INTEGER);
 CREATE TABLE IF NOT EXISTS duty (
     doctor_id INTEGER REFERENCES doctors(id), weekday INTEGER, start_min INTEGER, end_min INTEGER);
 CREATE TABLE IF NOT EXISTS appointments (
@@ -63,7 +69,7 @@ CREATE TABLE IF NOT EXISTS reminders (
     ref TEXT REFERENCES appointments(ref), kind TEXT, channel TEXT, status TEXT, detail TEXT,
     message TEXT, created_at {TS}, PRIMARY KEY (ref, kind))
 """
-TABLES = ["reminders", "appointments", "duty", "doctors", "departments"]   # drop order (foreign keys)
+TABLES = ["reminders", "appointments", "duty", "doctors", "hospitals", "departments"]   # drop order (foreign keys)
 TYPES = {"sqlite": {"DATE": "TEXT", "TS": "TEXT"}, "postgres": {"DATE": "DATE", "TS": "TIMESTAMP"}}
 
 # Bookings that exist before the demo starts, so cancel / check / reschedule can be shown
@@ -102,6 +108,8 @@ def connect(path=None, url=None):
     create_schema(database)
     if not database.one("SELECT 1 AS x FROM doctors LIMIT 1"):
         seed(database)
+    if not database.one("SELECT 1 AS x FROM hospitals LIMIT 1"):
+        seed_directory(database)   # databases made before the hospital directory existed get it added
     return database
 
 
@@ -111,6 +119,16 @@ def create_schema(database):
         cols = {r["name"] for r in database.q("PRAGMA table_info(appointments)")}
         if "lang" not in cols:
             database.run("ALTER TABLE appointments ADD COLUMN lang TEXT")
+    new_cols = [("hospital_id", "INTEGER DEFAULT 1"), ("rating", "REAL"), ("experience_years", "INTEGER"),
+                ("fee", "INTEGER")]   # doctors tables made before the hospital directory existed
+    if database.kind == "sqlite":
+        have = {r["name"] for r in database.q("PRAGMA table_info(doctors)")}
+        for c, t in new_cols:
+            if c not in have:
+                database.run(f"ALTER TABLE doctors ADD COLUMN {c} {t}")
+    else:
+        for c, t in new_cols:
+            database.run(f"ALTER TABLE doctors ADD COLUMN IF NOT EXISTS {c} {t}")
 
 
 def seed(database):
@@ -119,7 +137,8 @@ def seed(database):
             tx.run("INSERT INTO departments VALUES (?,?,?,?,?) ON CONFLICT (key) DO NOTHING", (k, en, ro, ur, fee))
         seen = {}
         for i, (names, dept) in enumerate(DOCTORS, start=1):
-            tx.run("INSERT INTO doctors VALUES (?,?,?,?)", (i, names["roman"], names["urdu"], dept))
+            tx.run("INSERT INTO doctors (id, name_roman, name_urdu, department, hospital_id) VALUES (?,?,?,?,?)",
+                   (i, names["roman"], names["urdu"], dept, MAIN_HOSPITAL_ID))
             n = seen.get(dept, 0)
             seen[dept] = n + 1
             shifts = [SHIFTS[min(n, 1)]] + ([GP_EXTRA] if dept == "general_physician" and n == 1 else [])
@@ -138,6 +157,28 @@ def seed(database):
                    (ref, did, day, start, name, phone, _now()))
 
 
+def seed_directory(database):
+    """Hospitals, MedBook doctors' ratings, and the synthetic doctors of the other hospitals (directory.py)."""
+    with database.transaction() as tx:
+        for h in directory.hospitals():
+            tx.run("INSERT INTO hospitals (id, name_roman, name_urdu, area, address, lat, lon, phone, rating)"
+                   " VALUES (?,?,?,?,?,?,?,?,?)", (h["id"], h["name_roman"], h["name_urdu"], h["area"],
+                                                   h["address"], h["lat"], h["lon"], h["phone"], h["rating"]))
+        clinic_docs = tx.q("SELECT id, name_roman FROM doctors WHERE id < ?", (directory.DIRECTORY_FIRST_DOCTOR_ID,))
+        for d in clinic_docs:
+            x = directory.clinic_doctor_extras(d["id"])
+            tx.run("UPDATE doctors SET hospital_id=?, rating=?, experience_years=? WHERE id=?",
+                   (MAIN_HOSPITAL_ID, x["rating"], x["experience_years"], d["id"]))
+        fees = {k: v[3] for k, v in DEPARTMENTS.items()}
+        for d in directory.directory_doctors(fees, [d["name_roman"] for d in clinic_docs]):
+            tx.run("INSERT INTO doctors (id, name_roman, name_urdu, department, hospital_id, rating,"
+                   " experience_years, fee) VALUES (?,?,?,?,?,?,?,?)",
+                   (d["id"], d["name_roman"], d["name_urdu"], d["department"], d["hospital_id"], d["rating"],
+                    d["experience_years"], d["fee"]))
+            for wd, a, b in d["duty"]:
+                tx.run("INSERT INTO duty VALUES (?,?,?,?)", (d["id"], wd, a, b))
+
+
 class Clinic:
     """All schedule reads and writes the dialogue manager is allowed to do.
 
@@ -154,6 +195,7 @@ class Clinic:
         self.db.drop_all(TABLES)
         create_schema(self.db)
         seed(self.db)
+        seed_directory(self.db)
 
     def close(self):
         self.db.close()
@@ -165,9 +207,51 @@ class Clinic:
     def department(self, key):
         return self.db.one("SELECT * FROM departments WHERE key=?", (key,))
 
-    def doctors(self, department=None):
-        q = "SELECT * FROM doctors" + (" WHERE department=?" if department else "") + " ORDER BY id"
-        return self.db.q(q, (department,) if department else ())
+    def doctors(self, department=None, hospital_id=MAIN_HOSPITAL_ID):
+        """MedBook Clinic's doctors by default; hospital_id=<id> for another hospital, "all" for every hospital."""
+        where, params = [], []
+        if department:
+            where.append("department=?")
+            params.append(department)
+        if hospital_id != "all":
+            where.append("hospital_id=?")
+            params.append(hospital_id)
+        q = "SELECT * FROM doctors" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id"
+        return self.db.q(q, tuple(params))
+
+    def hospitals(self):
+        return self.db.q("SELECT * FROM hospitals ORDER BY id")
+
+    def hospital(self, hospital_id):
+        return self.db.one("SELECT * FROM hospitals WHERE id=?", (hospital_id,))
+
+    def find_hospitals(self, name):
+        """Hospitals whose name matches what the patient typed ('johar town medical', 'گلبرگ کیئر', 'medbook').
+        Exact or contained name first; else every hospital sharing the most significant words."""
+        t = directory._norm(name)
+        if not t:
+            return []
+        rows = self.hospitals()
+        exact = [h for h in rows if t in (directory._norm(h["name_roman"]), directory._norm(h["name_urdu"]))
+                 or directory._norm(h["name_roman"]) in t or directory._norm(h["name_urdu"]) in t]
+        if exact:
+            return exact
+        generic = {"hospital", "medical", "centre", "center", "clinic", "complex", "general", "health", "and",
+                   "ہسپتال", "میڈیکل", "سینٹر", "کلینک", "the", "wala", "wali", "mein", "ka", "ke", "ki"}
+        words = {w for w in t.split() if w not in generic and len(w) > 2}
+        if not words:
+            return []
+        scored = []
+        for h in rows:
+            hw = set(directory._norm(h["name_roman"]).split()) | set(directory._norm(h["name_urdu"]).split())
+            hw |= set(directory._norm(directory.AREAS[h["area"]][0]).split())
+            n = len(words & hw)
+            if n:
+                scored.append((n, h))
+        if not scored:
+            return []
+        top = max(n for n, _ in scored)
+        return [h for n, h in scored if n == top]
 
     def doctor(self, doctor_id):
         return self.db.one("SELECT * FROM doctors WHERE id=?", (doctor_id,))
