@@ -1,0 +1,35 @@
+import os
+import sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from lib import D
+d = D(1120, 1120, "MedBook: emergency handling (activity diagram)",
+      "Three checks, one fixed answer: keywords and XLM-R alert first, Claude judges every message, code adds the same Rescue 1122 text.")
+o = d.top - 70
+M, R, L = 540, 900, 175
+d.start("s", M, o + 110)
+d.box("m1", M, o + 180, "Patient message arrives\n(typed, or voice -> Whisper text)", "patient", w=250, h=56)
+d.box("m2", M, o + 268, "nlu.parse: XLM-R intent +\nemergency keyword rules", "bot", w=250, h=56)
+d.dec("d1", M, o + 375, "Keyword hit or\nXLM-R = emergency?", w=200, h=96)
+d.box("e1", R, o + 375, "Put fixed 1122 advice on top\nof the reply; drop any\npending booking", "alert", w=250, h=70)
+d.box("c1", M, o + 490, "Call Claude: message + <context>\n(says if 1122 advice already shown)", "bot", w=280, h=56)
+d.box("err", L, o + 490, "Claude unreachable: reply =\n1122 advice (if hit) +\n\"try again\" message", "ext", w=220, h=70)
+d.box("c2", M, o + 600, "Claude reads the words itself\n(any script, any spelling) and\nanswers JSON {reply, task, emergency}", "llm", w=290, h=70)
+d.box("log", R, o + 600, "Mismatch between keyword/XLM-R\nand Claude logged to\nxlmr_llm_disagreements.jsonl", "ext", w=260, h=70)
+d.dec("d2", M, o + 720, "Claude says\nemergency = true?", w=190, h=92)
+d.box("g1", R, o + 720, "Code adds the fixed 1122 advice\nif not shown yet, drops pending\nbooking, ends the task", "alert", w=270, h=70)
+d.box("r1", R, o + 840, "Reply: call 1122 or go to the\nnearest emergency now.\nNothing is booked.", "alert", w=270, h=70)
+d.end("ee", R, o + 940)
+d.dec("d3", M, o + 840, "1122 already shown\nby keyword?", w=190, h=92)
+d.box("k1", L, o + 840, "Advice stays (safety net);\nClaude may still help if not\nurgent (\"pichle saal ...\")", "guard", w=230, h=70)
+d.box("n1", M, o + 960, "Normal reply: booking or\nother task continues", "bot", w=250, h=56)
+d.end("ne", M, o + 1050)
+A = d.arrow
+A("s", "m1", "b", "t"); A("m1", "m2", "b", "t"); A("m2", "d1", "b", "t")
+A("d1", "e1", lab="yes", lpos=0.4); A("d1", "c1", "b", "t", lab="no", lpos=0.45, loff=(16, 0))
+A("e1", "c1", "b", "r", mode="vh")
+A("c1", "err", "l", "r", dash="6 4", lab="error", lpos=0.5)
+A("c1", "c2", "b", "t"); A("c2", "log", dash="6 4", lab="compare", lpos=0.5)
+A("c2", "d2", "b", "t"); A("d2", "g1", lab="yes", lpos=0.4)
+A("g1", "r1", "b", "t"); A("r1", "ee", "b", "t")
+A("d2", "d3", "b", "t", lab="no", lpos=0.45, loff=(16, 0))
+A("d3", "k1", "l", "r", lab="yes", lpos=0.5); A("d3", "n1", "b", "t", lab="no", lpos=0.45, loff=(16, 0))
+A("k1", "n1", "b", "l", mode="vh"); A("n1", "ne", "b", "t")
+print(d.save("04_activity_emergency", sys.argv[1]), d.w, d.h)
