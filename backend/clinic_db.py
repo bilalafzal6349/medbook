@@ -65,11 +65,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_patient_per_slot
     ON appointments(doctor_id, day, start_min) WHERE status = 'booked';
 CREATE INDEX IF NOT EXISTS appointments_by_day ON appointments(day, status);
 CREATE INDEX IF NOT EXISTS appointments_by_phone ON appointments(phone, status);
+CREATE TABLE IF NOT EXISTS leave (
+    doctor_id INTEGER REFERENCES doctors(id), day {DATE}, note TEXT, PRIMARY KEY (doctor_id, day));
+CREATE TABLE IF NOT EXISTS accounts (
+    username TEXT PRIMARY KEY, role TEXT, doctor_id INTEGER, password_hash TEXT, created_at {TS});
 CREATE TABLE IF NOT EXISTS reminders (
     ref TEXT REFERENCES appointments(ref), kind TEXT, channel TEXT, status TEXT, detail TEXT,
     message TEXT, created_at {TS}, PRIMARY KEY (ref, kind))
 """
-TABLES = ["reminders", "appointments", "duty", "doctors", "hospitals", "departments"]   # drop order (foreign keys)
+TABLES = ["reminders", "accounts", "leave", "appointments", "duty", "doctors", "hospitals", "departments"]   # drop order (foreign keys)
 TYPES = {"sqlite": {"DATE": "TEXT", "TS": "TEXT"}, "postgres": {"DATE": "DATE", "TS": "TIMESTAMP"}}
 
 # Bookings that exist before the demo starts, so cancel / check / reschedule can be shown
@@ -110,6 +114,8 @@ def connect(path=None, url=None):
         seed(database)
     if not database.one("SELECT 1 AS x FROM hospitals LIMIT 1"):
         seed_directory(database)   # databases made before the hospital directory existed get it added
+    if not database.one("SELECT 1 AS x FROM accounts LIMIT 1"):
+        seed_accounts(database)    # one admin + one login per doctor (portal.py)
     return database
 
 
@@ -120,7 +126,7 @@ def create_schema(database):
         if "lang" not in cols:
             database.run("ALTER TABLE appointments ADD COLUMN lang TEXT")
     new_cols = [("hospital_id", "INTEGER DEFAULT 1"), ("rating", "REAL"), ("experience_years", "INTEGER"),
-                ("fee", "INTEGER")]   # doctors tables made before the hospital directory existed
+                ("fee", "INTEGER"), ("active", "INTEGER DEFAULT 1")]   # doctors tables made before these existed
     if database.kind == "sqlite":
         have = {r["name"] for r in database.q("PRAGMA table_info(doctors)")}
         for c, t in new_cols:
@@ -179,6 +185,25 @@ def seed_directory(database):
                 tx.run("INSERT INTO duty VALUES (?,?,?,?)", (d["id"], wd, a, b))
 
 
+def seed_accounts(database):
+    """Demo logins: 'admin' and one username per doctor (portal.username_for). password_hash NULL means the
+    role's default demo password (portal.DEFAULT_PASSWORDS), so seeding needs no slow hashing."""
+    import portal
+    with database.transaction() as tx:
+        if not tx.one("SELECT 1 AS x FROM accounts WHERE username='admin'"):
+            tx.run("INSERT INTO accounts (username, role, doctor_id, password_hash, created_at) VALUES (?,?,?,?,?)",
+                   ("admin", "admin", None, None, _now()))
+        taken = {r["username"] for r in tx.q("SELECT username FROM accounts")}
+        have = {r["doctor_id"] for r in tx.q("SELECT doctor_id FROM accounts WHERE role='doctor'")}
+        for d in tx.q("SELECT id, name_roman FROM doctors ORDER BY id"):
+            if d["id"] in have:
+                continue
+            u = portal.username_for(d["name_roman"], d["id"], taken)
+            taken.add(u)
+            tx.run("INSERT INTO accounts (username, role, doctor_id, password_hash, created_at) VALUES (?,?,?,?,?)",
+                   (u, "doctor", d["id"], None, _now()))
+
+
 class Clinic:
     """All schedule reads and writes the dialogue manager is allowed to do.
 
@@ -196,6 +221,7 @@ class Clinic:
         create_schema(self.db)
         seed(self.db)
         seed_directory(self.db)
+        seed_accounts(self.db)
 
     def close(self):
         self.db.close()
@@ -207,9 +233,12 @@ class Clinic:
     def department(self, key):
         return self.db.one("SELECT * FROM departments WHERE key=?", (key,))
 
-    def doctors(self, department=None, hospital_id=MAIN_HOSPITAL_ID):
-        """MedBook Clinic's doctors by default; hospital_id=<id> for another hospital, "all" for every hospital."""
+    def doctors(self, department=None, hospital_id=MAIN_HOSPITAL_ID, include_inactive=False):
+        """MedBook Clinic's doctors by default; hospital_id=<id> for another hospital, "all" for every hospital.
+        Doctors an admin switched off (active = 0) are left out unless include_inactive."""
         where, params = [], []
+        if not include_inactive:
+            where.append("COALESCE(active, 1) = 1")
         if department:
             where.append("department=?")
             params.append(department)
@@ -270,7 +299,11 @@ class Clinic:
         end_day = min(end_day, now.date() + timedelta(days=BOOKING_WINDOW_DAYS))
         if start_day > end_day or not doctor_ids:
             return []
+        inactive = {r["id"] for r in d.q("SELECT id FROM doctors WHERE active = 0")}
+        doctor_ids = [x for x in doctor_ids if x not in inactive]
         duty = {did: self.duty(did, tx) for did in doctor_ids}
+        off = {(r["doctor_id"], _as_date(r["day"])) for r in d.q(
+            "SELECT doctor_id, day FROM leave WHERE day>=? AND day<=?", (start_day, end_day))}
         booked = {(r["doctor_id"], _as_date(r["day"]), r["start_min"]) for r in d.q(
             "SELECT doctor_id, day, start_min FROM appointments WHERE day>=? AND day<=? AND status='booked'",
             (start_day, end_day))}
@@ -279,7 +312,7 @@ class Clinic:
         while day <= end_day and len(out) < limit:
             for did in doctor_ids:
                 for x in duty[did]:
-                    if x["weekday"] != day.weekday():
+                    if x["weekday"] != day.weekday() or (did, day) in off:
                         continue
                     for m in range(x["start_min"], x["end_min"], SLOT_MIN):
                         if not (t_start <= m < t_end) or (did, day, m) in booked:
@@ -373,26 +406,139 @@ class Clinic:
         return [self.appointment(r["ref"]) for r in self.db.q(sql, params)]
 
     # ---------------------------------------------------------------- staff view
-    def day_schedule(self, day):
-        """Every doctor on duty that day with every 20-minute slot: free, booked (with patient) or past."""
+    def day_schedule(self, day, hospital_id=MAIN_HOSPITAL_ID, doctor_ids=None):
+        """Every doctor on duty that day with every 20-minute slot: free, booked (with patient) or past.
+        A doctor on leave that day keeps the column with on_leave set and booked slots only."""
         now = now_pkt()
-        booked = {(a["doctor_id"], a["start_min"]): a for a in self.appointments_on(day) if a["status"] == "booked"}
-        cancelled = [a for a in self.appointments_on(day) if a["status"] == "cancelled"]
+        day_appts = self.appointments_on(day)
+        booked = {(a["doctor_id"], a["start_min"]): a for a in day_appts if a["status"] == "booked"}
+        done = {(a["doctor_id"], a["start_min"]): a for a in day_appts if a["status"] in ("completed", "no_show")}
+        cancelled = [a for a in day_appts if a["status"] == "cancelled"]
+        on_leave = {r["doctor_id"]: r["note"] for r in self.db.q("SELECT doctor_id, note FROM leave WHERE day=?", (day,))}
+        docs = [self.doctor(i) for i in doctor_ids] if doctor_ids else self.doctors(hospital_id=hospital_id)
         out = []
-        for doc in self.doctors():
+        for doc in docs:
             shifts = [x for x in self.duty(doc["id"]) if x["weekday"] == day.weekday()]
             if not shifts:
                 continue
             slots = []
             for x in shifts:
                 for m in range(x["start_min"], x["end_min"], SLOT_MIN):
-                    a = booked.get((doc["id"], m))
+                    a = booked.get((doc["id"], m)) or done.get((doc["id"], m))
                     past = datetime.combine(day, datetime.min.time()) + timedelta(minutes=m) < now
-                    slots.append({"start_min": m, "state": "booked" if a else ("past" if past else "free"),
-                                  "appointment": a})
-            out.append({"doctor": doc, "shifts": shifts, "slots": slots,
+                    state = a["status"] if a and a["status"] != "booked" else "booked" if a else \
+                        "past" if past else "leave" if doc["id"] in on_leave else "free"
+                    slots.append({"start_min": m, "state": state, "appointment": a})
+            out.append({"doctor": doc, "shifts": shifts, "slots": slots, "on_leave": doc["id"] in on_leave,
+                        "leave_note": on_leave.get(doc["id"]),
                         "cancelled": [a for a in cancelled if a["doctor_id"] == doc["id"]]})
         return out
+
+
+    # ---------------------------------------------------------------- management (admin + doctor portal)
+    def search_appointments(self, doctor_id=None, hospital_id=None, status=None, day_from=None, day_to=None,
+                            q=None, limit=500):
+        """Bookings joined with doctor and hospital, newest day first unless a range is given."""
+        where, params = [], []
+        for col, v in (("a.doctor_id", doctor_id), ("d.hospital_id", hospital_id), ("a.status", status)):
+            if v not in (None, ""):
+                where.append(f"{col}=?")
+                params.append(v)
+        if day_from:
+            where.append("a.day>=?")
+            params.append(day_from)
+        if day_to:
+            where.append("a.day<=?")
+            params.append(day_to)
+        if q:
+            where.append("(upper(a.ref) LIKE ? OR lower(a.patient_name) LIKE ? OR a.phone LIKE ? "
+                         "OR lower(d.name_roman) LIKE ?)")
+            like = f"%{q.strip().lower()}%"
+            params += [f"%{q.strip().upper()}%", like, f"%{q.strip()}%", like]
+        sql = ("SELECT a.*, d.name_roman AS doctor_roman, d.name_urdu AS doctor_urdu, d.department, "
+               "d.hospital_id, h.name_roman AS hospital FROM appointments a JOIN doctors d ON d.id = a.doctor_id "
+               "LEFT JOIN hospitals h ON h.id = d.hospital_id"
+               + (" WHERE " + " AND ".join(where) if where else "")
+               + " ORDER BY a.day, a.start_min LIMIT " + str(int(limit)))
+        rows = self.db.q(sql, tuple(params))
+        for r in rows:
+            r["day"] = _as_date(r["day"])
+        return rows
+
+    def set_status(self, ref, status):
+        """Doctor/admin outcome of a visit: completed or no_show (only for today or earlier), or back to booked."""
+        a = self.appointment(ref)
+        if not a or status not in ("completed", "no_show", "booked"):
+            return False
+        if status != "booked" and a["day"] > now_pkt().date():
+            return False
+        if status == "booked" and a["status"] not in ("completed", "no_show"):
+            return False
+        return self.db.run("UPDATE appointments SET status=?, updated_at=? WHERE ref=?",
+                           (status, _now(), a["ref"])) == 1
+
+    def save_hospital(self, h, hospital_id=None):
+        cols = ["name_roman", "name_urdu", "area", "address", "lat", "lon", "phone", "rating"]
+        vals = [h.get(c) for c in cols]
+        with self.db.transaction() as tx:
+            if hospital_id is None:
+                hospital_id = (tx.one("SELECT MAX(id) AS m FROM hospitals")["m"] or 0) + 1
+                tx.run(f"INSERT INTO hospitals (id, {', '.join(cols)}) VALUES (?{', ?' * len(cols)})",
+                       (hospital_id, *vals))
+            else:
+                tx.run(f"UPDATE hospitals SET {', '.join(c + '=?' for c in cols)} WHERE id=?", (*vals, hospital_id))
+        return self.hospital(hospital_id)
+
+    def delete_hospital(self, hospital_id):
+        """Only an empty hospital (no doctors, active or not) can be removed; MedBook Clinic never."""
+        if hospital_id == MAIN_HOSPITAL_ID or self.db.one("SELECT 1 AS x FROM doctors WHERE hospital_id=?",
+                                                          (hospital_id,)):
+            return False
+        return self.db.run("DELETE FROM hospitals WHERE id=?", (hospital_id,)) == 1
+
+    def save_doctor(self, d, doctor_id=None):
+        cols = ["name_roman", "name_urdu", "department", "hospital_id", "rating", "experience_years", "fee", "active"]
+        vals = [d.get(c) for c in cols]
+        with self.db.transaction() as tx:
+            if doctor_id is None:
+                doctor_id = (tx.one("SELECT MAX(id) AS m FROM doctors")["m"] or 0) + 1
+                tx.run(f"INSERT INTO doctors (id, {', '.join(cols)}) VALUES (?{', ?' * len(cols)})",
+                       (doctor_id, *vals))
+            else:
+                tx.run(f"UPDATE doctors SET {', '.join(c + '=?' for c in cols)} WHERE id=?", (*vals, doctor_id))
+        seed_accounts(self.db)   # a new doctor gets a login
+        return self.doctor(doctor_id)
+
+    def set_duty(self, doctor_id, rows):
+        """Replace a doctor's weekly hours: rows of {weekday, start_min, end_min}. Booked visits are kept."""
+        with self.db.transaction() as tx:
+            tx.run("DELETE FROM duty WHERE doctor_id=?", (doctor_id,))
+            for r in rows:
+                tx.run("INSERT INTO duty VALUES (?,?,?,?)", (doctor_id, r["weekday"], r["start_min"], r["end_min"]))
+        return self.duty(doctor_id)
+
+    def leaves(self, doctor_id, from_day=None):
+        rows = self.db.q("SELECT day, note FROM leave WHERE doctor_id=? AND day>=? ORDER BY day",
+                         (doctor_id, from_day or now_pkt().date()))
+        return [{"day": _as_date(r["day"]), "note": r["note"]} for r in rows]
+
+    def add_leave(self, doctor_id, day, note=None):
+        """Mark a day off. Bookings already on that day are not touched (returned so staff can call patients)."""
+        self.db.run("INSERT INTO leave (doctor_id, day, note) VALUES (?,?,?) ON CONFLICT (doctor_id, day) "
+                    "DO UPDATE SET note=excluded.note", (doctor_id, day, note))
+        return self.search_appointments(doctor_id=doctor_id, status="booked", day_from=day, day_to=day)
+
+    def remove_leave(self, doctor_id, day):
+        return self.db.run("DELETE FROM leave WHERE doctor_id=? AND day=?", (doctor_id, day)) == 1
+
+    def account(self, username):
+        return self.db.one("SELECT * FROM accounts WHERE lower(username)=lower(?)", ((username or "").strip(),))
+
+    def account_for_doctor(self, doctor_id):
+        return self.db.one("SELECT * FROM accounts WHERE role='doctor' AND doctor_id=?", (doctor_id,))
+
+    def set_password_hash(self, username, password_hash):
+        return self.db.run("UPDATE accounts SET password_hash=? WHERE username=?", (password_hash, username)) == 1
 
 
 def normalize_ref(ref):

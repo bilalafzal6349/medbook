@@ -56,7 +56,7 @@ python clinic_db.py --reset                # demo DB: 16 doctors, 6 seed booking
 uvicorn main:app --port 8000               # http://localhost:8000/api/health  ("dm": "llm")
 python chat_cli.py --debug                 # terminal chat with tool calls and token counts
 
-cd ../frontend && npm install && npm run dev   # http://localhost:3000 (staff page /admin)
+cd ../frontend && npm install && npm run dev   # http://localhost:3000, doctors /doctor, admin /admin (logins in DEMO.md)
 docker compose up --build                  # full stack: PostgreSQL, Redis, reminders worker (see DEPLOY.md)
 ```
 
@@ -79,6 +79,7 @@ python simulate.py --n 30 --freeform       # PAID: same with free-form openers
 | Path | What |
 | --- | --- |
 | `backend/main.py` | FastAPI routes: chat, voice, tts, doctors, appointments, staff `/api/admin/*` |
+| `backend/portal.py` | logins (HMAC tokens, PBKDF2, demo `admin`/`admin123`, doctors `first.last`/`doctor123`), doctor portal `/api/doctor/*`, admin management `/api/admin/*` (hospitals, doctors, weekly hours, leave, booking status) |
 | `backend/llm_agent.py` | Claude agent: system prompt, tool schemas, providers, guards, `make_dialogue_manager` |
 | `backend/guards.py` | YES_RE / NO_RE, ROUTE_CONF_MIN, XLMR_OVERRIDE_CONF, `department_from_name` (shared by the agent and eval scripts) |
 | `backend/directory.py` | synthetic hospital directory (17 hospitals incl. MedBook Clinic, 115 doctors), Lahore areas, haversine |
@@ -93,7 +94,7 @@ python simulate.py --n 30 --freeform       # PAID: same with free-form openers
 | `backend/voice.py`, `voice_eval.py` | Whisper speech-to-text, MMS-TTS Urdu speech, voice evaluation |
 | `backend/reminders.py` | SMS reminders (log / webhook / Twilio) |
 | `backend/simulate.py`, `emergency_check.py`, `route_eval.py` | evaluation scripts |
-| `frontend/app/page.tsx`, `frontend/app/admin/` | patient chat with debug panel; staff schedule |
+| `frontend/app/page.tsx`, `frontend/app/doctor/`, `frontend/app/admin/`, `frontend/components/` | patient chat (+ Under the hood drawer); doctor portal; admin dashboard; shared UI, icons, API helpers (no UI library: one `globals.css`) |
 | `data_gen/` | dataset generator (`schema.py` labels, `templates.py`, `lexicons.py`, `audit_labels.py`) |
 | `data/dataset_v2/` | current dataset: train 6,238 / val 924 / test 1,453 / free-form 145 / 600 dialogues |
 | `models/` | `baseline.py`, `train_xlmr.py` (+ Colab notebook), `predict_xlmr.py`, `llm_eval.py` |
@@ -120,4 +121,6 @@ Headline NLU result (free-form set): XLM-R 0.83 intent acc vs baseline 0.66.
 - Keep the system prompt and tool list byte-stable between calls (prompt caching); put per-turn data in `<context>`.
 - Tests must not need a key: use the `Scripted` fake provider pattern in `tests/test_llm_agent.py`.
 - Numbers in docs and the report must come from files in `results/`; say when a number is from an older run.
+- Doctor leave (`leave` table) and `doctors.active = 0` remove slots in `Clinic.free_slots`, so the agent never offers
+  them. Booking statuses: booked, cancelled, completed, no_show (only `booked` holds a slot).
 - Git: work on a branch, open a PR; never commit `.env`, model weights over 95 MB (use `scripts/split_weights.sh`).

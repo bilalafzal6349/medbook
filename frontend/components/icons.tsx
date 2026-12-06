@@ -1,0 +1,48 @@
+// Small inline icon set (stroke icons, 24x24, currentColor) so the UI needs no icon package.
+import type { SVGProps } from "react";
+
+type P = SVGProps<SVGSVGElement>;
+const base = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+const I = (d: React.ReactNode) => function Icon(p: P) { return <svg {...base} {...p}>{d}</svg>; };
+
+export const Cross = I(<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" />);
+export const Calendar = I(<><rect x="3" y="4.5" width="18" height="17" rx="3" /><path d="M8 2.5v4M16 2.5v4M3 10h18" /></>);
+export const CalPlus = I(<><rect x="3" y="4.5" width="18" height="17" rx="3" /><path d="M8 2.5v4M16 2.5v4M3 10h18M12 13v5M9.5 15.5h5" /></>);
+export const CalX = I(<><rect x="3" y="4.5" width="18" height="17" rx="3" /><path d="M8 2.5v4M16 2.5v4M3 10h18M10 13.5l4 4M14 13.5l-4 4" /></>);
+export const Repeat = I(<><path d="M17 2l3 3-3 3" /><path d="M4 11V9a4 4 0 014-4h12M7 22l-3-3 3-3" /><path d="M20 13v2a4 4 0 01-4 4H4" /></>);
+export const Pin = I(<><path d="M12 21s-7-6.2-7-12a7 7 0 0114 0c0 5.8-7 12-7 12z" /><circle cx="12" cy="9" r="2.5" /></>);
+export const Stetho = I(<><path d="M6 3v6a5 5 0 0010 0V3" /><path d="M11 14v2a5 5 0 0010 0v-2" /><circle cx="21" cy="12" r="2" /></>);
+export const Info = I(<><circle cx="12" cy="12" r="9.5" /><path d="M12 11v6M12 7.5v.01" /></>);
+export const Mic = I(<><rect x="9" y="2.5" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0014 0M12 18v3.5" /></>);
+export const Stop = I(<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />);
+export const Send = I(<path d="M4 12l16-8-6 17-3-7-7-2z" />);
+export const Speaker = I(<><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12" /></>);
+export const Refresh = I(<><path d="M20 11a8 8 0 10-2.3 5.7" /><path d="M20 4v7h-7" /></>);
+export const Bug = I(<><rect x="7" y="7" width="10" height="13" rx="5" /><path d="M12 7V4M9 4.5l1.5 2.5M15 4.5L13.5 7M3 13h4M17 13h4M4 19l3.5-2M20 19l-3.5-2M4 7l3.5 2M20 7l-3.5 2" /></>);
+export const Phone = I(<path d="M5 3h4l2 5-2.5 1.5a11 11 0 005 5L15 12l5 2v4a2 2 0 01-2 2A16 16 0 013 5a2 2 0 012-2z" />);
+export const Alert = I(<><path d="M12 3l10 18H2L12 3z" /><path d="M12 10v5M12 18v.01" /></>);
+export const Check = I(<path d="M5 12.5l4.5 4.5L19 7.5" />);
+export const CheckCircle = I(<><circle cx="12" cy="12" r="9.5" /><path d="M8 12.5l3 3 5-6" /></>);
+export const X = I(<path d="M6 6l12 12M18 6L6 18" />);
+export const User = I(<><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0116 0" /></>);
+export const Users = I(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0113 0M16 4.5a3.5 3.5 0 010 7M18 14a6 6 0 013.5 6" /></>);
+export const Building = I(<><path d="M4 21V5a2 2 0 012-2h8a2 2 0 012 2v16M16 9h2a2 2 0 012 2v10M2 21h20" /><path d="M8 7h4M8 11h4M8 15h4" /></>);
+export const Grid = I(<><rect x="3" y="3" width="7.5" height="7.5" rx="2" /><rect x="13.5" y="3" width="7.5" height="7.5" rx="2" /><rect x="3" y="13.5" width="7.5" height="7.5" rx="2" /><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" /></>);
+export const List = I(<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />);
+export const Clock = I(<><circle cx="12" cy="12" r="9.5" /><path d="M12 7v5l3 2" /></>);
+export const Bell = I(<><path d="M6 16V11a6 6 0 0112 0v5l2 2H4l2-2z" /><path d="M10 21h4" /></>);
+export const Logout = I(<><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3" /><path d="M10 17l-5-5 5-5M5 12h11" /></>);
+export const Plus = I(<path d="M12 5v14M5 12h14" />);
+export const Edit = I(<><path d="M4 20h4L19 9l-4-4L4 16v4z" /><path d="M13.5 6.5l4 4" /></>);
+export const Trash = I(<><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></>);
+export const Search = I(<><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></>);
+export const Chevron = I(<path d="M9 6l6 6-6 6" />);
+export const ChevronL = I(<path d="M15 6l-6 6 6 6" />);
+export const Menu = I(<path d="M4 7h16M4 12h16M4 17h16" />);
+export const Chat = I(<path d="M4 5h16v11H8l-4 4V5z" />);
+export const Lock = I(<><rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5" /><path d="M8 10.5V7.5a4 4 0 018 0v3" /></>);
+export const Key = I(<><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M17 6l3 3" /></>);
+export const Beach = I(<><path d="M3 21h18M12 21l3-11" /><path d="M5 10a10 10 0 0119-1L5 10z" /></>);
+export const Star = I(<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9L12 3z" />);
+export const Shield = I(<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z" />);
+export const Globe = I(<><circle cx="12" cy="12" r="9.5" /><path d="M2.5 12h19M12 2.5c3 3.5 3 15.5 0 19M12 2.5c-3 3.5-3 15.5 0 19" /></>);

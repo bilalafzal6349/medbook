@@ -36,10 +36,11 @@ from pydantic import BaseModel
 
 import clinic_db
 import reminders
+import portal
 import voice as vc
 from clinic_db import Clinic
 from llm_agent import LLMNotConfigured, make_dialogue_manager
-from nlu import NLU
+from nlu import NLU, DoctorMatcher
 from replies import fmt_time
 
 app = FastAPI(title="MedBook API", version="0.1")
@@ -194,8 +195,8 @@ def is_staff(token):
     return not ADMIN_TOKEN or token == ADMIN_TOKEN
 
 
-def require_staff(x_admin_token: str = Header(default="")):
-    if not is_staff(x_admin_token):
+def require_staff(x_admin_token: str = Header(default=""), user=Depends(portal.bearer_user)):
+    if not (is_staff(x_admin_token) or (user and user["r"] == "admin")):
         raise HTTPException(401, "Staff only: send the X-Admin-Token header.")
 
 
@@ -213,8 +214,8 @@ def appt_json(a, staff=True):
 
 
 @app.get("/api/appointments")
-def appointments(x_admin_token: str = Header(default="")):
-    staff = is_staff(x_admin_token)
+def appointments(x_admin_token: str = Header(default=""), user=Depends(portal.bearer_user)):
+    staff = is_staff(x_admin_token) or bool(user and user["r"] == "admin")
     return [appt_json(a, staff) for a in clinic.all_appointments()]
 
 
@@ -263,3 +264,14 @@ def reset_db():
     if dm:
         dm.sessions.clear()
     return {"ok": True, "appointments": len(clinic.all_appointments())}
+
+
+# ----------------------------------------------------------------------------- logins, doctor portal, admin dashboard
+def _doctors_changed():
+    """An admin added / renamed / switched off a doctor: the NLU's doctor-name matcher and Whisper's vocabulary
+    follow at once (no restart needed)."""
+    nlu.doctors = DoctorMatcher(clinic.doctors())
+    vc.set_vocabulary([d.get("name_urdu") for d in clinic.doctors()])
+
+
+app.include_router(portal.make_router(clinic, legacy_token=lambda: ADMIN_TOKEN, on_change=_doctors_changed))
