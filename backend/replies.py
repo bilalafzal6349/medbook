@@ -204,7 +204,9 @@ R = {
     "book_hint": {"roman": "Booking karni ho to din bata dein.", "urdu": "بکنگ کرنی ہو تو دن بتا دیں۔"},
 }
 
-STATUS = {"booked": {"roman": "confirmed", "urdu": "پکی"}, "cancelled": {"roman": "cancelled", "urdu": "منسوخ"}}
+STATUS = {"booked": {"roman": "confirmed", "urdu": "پکی"}, "cancelled": {"roman": "cancelled", "urdu": "منسوخ"},
+          "completed": {"roman": "visit done", "urdu": "معائنہ ہو گیا"},
+          "no_show": {"roman": "missed (patient did not come)", "urdu": "مریض نہیں آیا"}}
 
 FAQ = [  # (keywords, roman answer, urdu answer); first match wins
     (r"fee|fees|charges|kitne paise|kitni raqam|فیس|پیسے",

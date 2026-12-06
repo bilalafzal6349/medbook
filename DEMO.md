@@ -103,9 +103,16 @@ npm run dev                          # http://localhost:3000
 ```
 
 The Next.js server forwards `/api/*` to `http://127.0.0.1:8000` (change with `BACKEND_URL`), so only
-one address is opened in the browser. The right panel shows, for every message: intent and confidence,
-department and confidence, slots, the rules that fired, Claude's tool calls and the guards, and the dialogue state.
-The Appointments tab shows the database; new bookings are green, cancelled ones struck through.
+one address is opened in the browser. Three pages (screenshots in `docs/screenshots/ui/`):
+
+| Page | Who | Login (demo) | What |
+| --- | --- | --- | --- |
+| `/` | patients | none | chat in Urdu / Roman Urdu / English, mic, location for "doctor near me", quick-action cards, a booking card with the MB number after a yes, Yes/No buttons when the bot asks to confirm. The bug button opens **Under the hood**: XLM-R intent/department/slots, Claude's tool calls, guards, dialogue state, and the bookings table. |
+| `/doctor` | each doctor | `ahmed.raza` / `doctor123` (any doctor: `first.last`) | today's patients with Done / No-show, all appointments (upcoming / past), weekly schedule, days off (chutti: the assistant stops offering that day), profile and weekly hours, change password. A doctor only ever sees their own bookings. |
+| `/admin` | clinic staff | `admin` / `admin123` | overview (bookings next 7 days, by department), all bookings with search and filters (cancel, mark done), day planner per hospital, doctors (add / edit / switch off, weekly hours, days off, reset password), hospitals (add / edit), SMS reminders, reset demo DB. |
+
+Change the demo passwords with `MEDBOOK_ADMIN_PASSWORD` / `MEDBOOK_DOCTOR_PASSWORD` and set `MEDBOOK_SECRET` (signs the
+login tokens; without it logins end when the backend restarts). Logins and the staff API are in `backend/portal.py`.
 
 ## 3. Voice (optional): speak Urdu, hear the answer
 
