@@ -11,4 +11,5 @@ os.environ["MEDBOOK_NO_DOTENV"] = "1"   # never read backend/.env: tests use a s
 os.environ.pop("ANTHROPIC_API_KEY", None)
 os.environ.pop("ANTHROPIC_AUTH_TOKEN", None)
 os.environ["MEDBOOK_DB"] = str(Path(tempfile.mkdtemp()) / "test.db")
+os.environ["MEDBOOK_DISAGREEMENT_LOG"] = str(Path(tempfile.mkdtemp()) / "disagreements.jsonl")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

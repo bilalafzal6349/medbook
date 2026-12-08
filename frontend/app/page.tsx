@@ -53,6 +53,8 @@ const EXAMPLES = [
   "مجھے کل دل کے ڈاکٹر سے ملنا ہے",
   "Dr Kamran kab baithte hain?",
   "MB-1042 cancel karni hai",
+  "Johar Town ke qareeb 5 km mein achha dil ka doctor",
+  "Defence Family Hospital mein kaun kaun se doctor hain?",
   "MB-7781 ko agle somwar shift kar dein",
   "کلینک کی fee کتنی ہے؟",
   "abbu behosh ho gaye hain",
@@ -85,6 +87,7 @@ export default function Home() {
   const [recS, setRecS] = useState(0);
   const [speakReplies, setSpeakReplies] = useState(true);
   const [playing, setPlaying] = useState<number | null>(null);
+  const [loc, setLoc] = useState<{ lat: number; lon: number } | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
@@ -159,7 +162,7 @@ export default function Home() {
     try {
       handle(await api<ChatResponse>("/api/chat", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: msg, session_id: sid }),
+        body: JSON.stringify({ text: msg, session_id: sid, ...(loc ? { lat: loc.lat, lon: loc.lon } : {}) }),
       }));
     } catch (e) {
       setErr(`Error: ${(e as Error).message}`);
@@ -171,7 +174,7 @@ export default function Home() {
   const reset = async () => {
     if (sid) await api("/api/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: sid }) }).catch(() => {});
     stopAudio();
-    setMsgs([]); setLast(null); setSid(null); setErr("");
+    setMsgs([]); setLast(null); setSid(null); setErr(""); setLoc(null);
   };
 
   // Recording timer, with an automatic stop so a forgotten mic does not upload minutes of audio.
@@ -276,6 +279,16 @@ export default function Home() {
             disabled={!health?.voice || (busy && !rec)}
             title={health?.voice ? "Record a voice message" : "Voice is off on the backend (pip install faster-whisper)"}>
             {rec ? `Stop ${recS}s` : "Mic"}
+          </button>
+          <button type="button" className="ghost" title="Share your location to find doctors near you"
+            onClick={() => {
+              if (loc) { setLoc(null); return; }
+              if (!navigator.geolocation) { setErr("This browser cannot share location."); return; }
+              navigator.geolocation.getCurrentPosition(
+                (p) => setLoc({ lat: p.coords.latitude, lon: p.coords.longitude }),
+                (e) => setErr(`Location: ${e.message}`), { timeout: 10000 });
+            }}>
+            {loc ? "Location on" : "Location"}
           </button>
           <button className="primary" disabled={busy || !text.trim()}>Send</button>
         </form>
