@@ -27,3 +27,10 @@ def test_no_keyword_inside_other_words(text):
 
 def test_swallowing_still_ent():
     assert keyword_department("نگلنے میں تکلیف ہے")[0] == "ent"
+
+
+def test_department_name_as_whisper_writes_it():
+    # Whisper often drops the first letter of "ای این ٹی" (ENT); the name must still be read as ENT
+    from guards import department_from_name
+    assert department_from_name("این ٹی") == "ent"
+    assert department_from_name("ای این ٹی") == "ent"

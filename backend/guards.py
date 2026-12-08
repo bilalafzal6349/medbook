@@ -61,7 +61,7 @@ def department_from_name(value):
                     return key
     keywords = [
         ("cardiology", r"dil|heart|cardio|دل|قلب"), ("dermatology", r"skin|jild|derma|جلد|سکن"),
-        ("ent", r"\bent\b|kaan|naak|gala|throat|کان|ناک|گلے|ای این ٹی"),
+        ("ent", r"\bent\b|kaan|naak|gala|throat|کان|ناک|گلے|(ای )?این ٹی"),
         ("gastroenterology", r"pait|pet\b|gastro|maid|stomach|پیٹ|معد|گیسٹرو"),
         ("orthopedics", r"haddi|bone|ortho|jor|ہڈی|ہڈیوں|آرتھو"),
         ("gynecology", r"gyn|lady|aurat|women|گائنی|لیڈی|خواتین"),
