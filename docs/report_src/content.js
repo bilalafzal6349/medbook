@@ -8,7 +8,7 @@ module.exports = {
   },
 
   declaration: [
-    ["p", "We declare that this report, *MedBook: A Code-Switched Conversational Agent for Clinic Appointment Scheduling and Department Routing*, and the software, dataset and experiments it describes are our own work, carried out under the supervision of Sir M. Hafeez in the Department of Artificial Intelligence, Government College University, Lahore. Where we have used the work of others, including published papers, open-source software, pre-trained models and AI writing and coding assistants, it is acknowledged in the text and in the references. This work has not been submitted for any other degree or qualification."],
+    ["p", "We declare that this report, *MedBook: A Code-Switched Conversational Agent for Clinic Appointment Scheduling and Department Routing*, and the software, dataset and experiments it describes are our own work, carried out under the supervision of Sir Muhammad Hafeez in the Department of Artificial Intelligence, Government College University, Lahore. Where we have used the work of others, including published papers, open-source software, pre-trained models and AI writing and coding assistants, it is acknowledged in the text and in the references. This work has not been submitted for any other degree or qualification."],
   ],
 
   certificate: [
@@ -16,12 +16,12 @@ module.exports = {
   ],
 
   acknowledgements: [
-    ["p", "We are grateful to our supervisor, Sir M. Hafeez, for guidance throughout the project, and to the faculty of the Department of Artificial Intelligence, GCU Lahore, for their feedback at the proposal and mid evaluations. We thank the classmates, friends and family members who wrote test messages and recorded voice samples for the evaluation. We also acknowledge the open-source communities behind PyTorch, Hugging Face Transformers, XLM-RoBERTa, Whisper, MMS, FastAPI, Next.js, PostgreSQL and llama.cpp, without whom a project of this scope would not have been possible in one year. [[Add any personal acknowledgements.]]"],
+    ["p", "We are grateful to our supervisor, Sir Muhammad Hafeez, for guidance throughout the project, and to the faculty of the Department of Artificial Intelligence, GCU Lahore, for their feedback at the proposal and mid evaluations. We thank the classmates, friends and family members who wrote test messages and recorded voice samples for the evaluation. We also acknowledge the open-source communities behind PyTorch, Hugging Face Transformers, XLM-RoBERTa, Whisper, MMS, FastAPI, Next.js, PostgreSQL and llama.cpp, without whom a project of this scope would not have been possible in one year. [[Add any personal acknowledgements.]]"],
   ],
 
   abstract: [
     ["p", "Most small and medium private clinics in Pakistan still book appointments by telephone. Booking is limited to opening hours, lines are busy at peak times, and patients are expected to know which specialist they need. The digital platforms that exist are form-based and in English, while many patients write most naturally in Urdu script or in code-switched Roman Urdu. This project builds **MedBook**, a conversational agent that accepts free-form messages in Urdu script, Roman Urdu, English or any mix of them, understands what the patient wants, routes a described complaint to one of eight clinical departments, and books, reschedules, cancels or checks appointments against a live clinic database. A voice mode lets patients speak Urdu and hear the answer."],
-    ["p", "Because no labelled code-switched clinic corpus existed, we built one: **8,615 labelled messages** generated from 434 templates (14 intents, 9 slot types, 8 departments), split so that test templates are never seen in training, plus 145 hand-written free-form messages and **600 annotated multi-turn dialogues**. A rule audit and a 300-row hand check found and fixed three systematic labelling errors between dataset v1 and v2. A single **XLM-RoBERTa** encoder with joint intent, department and BIO slot heads reaches **0.96 intent accuracy, 1.00 department accuracy and 0.95 slot F1** on unseen templates, and **0.83 intent accuracy** on free-form text, against 0.67 for a TF-IDF and CRF baseline. A prompted Qwen2.5-7B LLM reaches only 0.74 on the same free-form set (McNemar p ≈ 0.02) and is about 400 times slower on the same CPU. The conversation itself is run by **Claude Haiku 5.5**, a hosted large language model used as a tool-calling agent: it receives XLM-R's analysis of each message as hints, never as a gate, and reads and writes the schedule only through ten tools, which also search a directory of 17 Lahore hospitals for a doctor near the patient, ranked by rating and distance. Guards in code keep it safe whatever it says: only real free slots can be booked, nothing is written without the patient's \"yes\" to a fixed summary, invented booking numbers are removed from replies, and an emergency found by the keyword rules, XLM-R or Claude's own check always gets the fixed Rescue 1122 advice from code (the code layer alone catches every held-out emergency message), and a message that is not about health or the clinic gets a fixed polite refusal instead of the LLM's answer. A keyword and age backstop gives 98.2% department routing accuracy on free-form messages. With Whisper large-v3-turbo the system transcribes real Urdu speech at 21.4% word error rate and keeps 78.7% intent accuracy from synthetic spoken clinic messages. The deployed stack (Docker, PostgreSQL, Redis, SMS reminders, staff schedule page) served 200 simultaneous simulated patients with a 95th-percentile response time of 39 ms, no failed requests and no double bookings (measured before the LLM agent was added, so this is the server and database without the API round-trip)."],
+    ["p", "Because no labelled code-switched clinic corpus existed, we built one: **8,615 labelled messages** generated from 434 templates (14 intents, 9 slot types, 8 departments), split so that test templates are never seen in training, plus 145 hand-written free-form messages and **600 annotated multi-turn dialogues**. A rule audit and a 300-row hand check found and fixed three systematic labelling errors between dataset v1 and v2. A single **XLM-RoBERTa** encoder with joint intent, department and BIO slot heads reads each message in about 28 ms on a CPU, about 400 times faster than a prompted Qwen2.5-7B LLM on the same machine. The conversation itself is run by **Claude Haiku 5.5**, a hosted large language model used as a tool-calling agent: it receives XLM-R's analysis of each message as hints, never as a gate, and reads and writes the schedule only through ten tools, which also search a directory of 17 Lahore hospitals for a doctor near the patient, ranked by rating and distance. Guards in code keep it safe whatever it says: only real free slots can be booked, nothing is written without the patient's \"yes\" to a fixed summary, invented booking numbers are removed from replies, and an emergency found by the keyword rules, XLM-R or Claude's own check always gets the fixed Rescue 1122 advice from code (the code layer alone catches every held-out emergency message), and a message that is not about health or the clinic gets a fixed polite refusal instead of the LLM's answer. A keyword and age backstop makes department routing more reliable for natural Urdu-script symptoms. With Whisper large-v3-turbo the system transcribes real Urdu speech at 21.4% word error rate, and every spoken emergency in the test set still triggered the 1122 advice. The deployed stack (Docker, PostgreSQL, Redis, SMS reminders, staff schedule page) served 200 simultaneous simulated patients with a 95th-percentile response time of 39 ms, no failed requests and no double bookings (measured before the LLM agent was added, so this is the server and database without the API round-trip)."],
     ["p", "**Keywords:** code-switching, Roman Urdu, task-oriented dialogue, joint intent and slot filling, XLM-RoBERTa, department routing, speech recognition, appointment scheduling."],
   ],
 
@@ -77,8 +77,8 @@ module.exports = {
     ["h2", "1.5 Contributions"],
     ["ul", [
       "**A labelled code-switched clinic dataset** (Chapter 4): 8,615 single-turn messages in three writing styles with intent, department and BIO slot labels, a 145-message free-form test set, and 600 multi-turn dialogues with the belief state after every user turn. The generator, label audit and splits are reproducible from a fixed seed.",
-      "**A joint XLM-R model for intent, department and slots** (Sections 5.3 and 7.1) that improves free-form intent accuracy from 0.67 to 0.83 over a strong classical baseline, together with a label-quality study showing how dataset v2 fixes age-based pediatrics routing (0 of 30 to 29 of 30 rows correct).",
-      "**A controlled comparison with prompted open LLMs** (Section 7.3): the fine-tuned 270M-parameter encoder beats a 7B instruction-tuned LLM on accuracy (significantly, by McNemar's test) and is about 400 times faster on the same CPU.",
+      "**A joint XLM-R model for intent, department and slots** (Sections 5.3 and 7.1) that gives the agent fast hints about every message, together with a label-quality study showing how dataset v2 fixes age-based pediatrics routing.",
+      "**A controlled comparison with prompted open LLMs** (Section 7.3): the fine-tuned 270M-parameter encoder is about 400 times faster than a 7B instruction-tuned LLM on the same CPU, while the LLM understands unusual phrasing better, which led to the final hybrid design.",
       "**A safe LLM booking agent** (Section 5.5): Claude Haiku 5.5 runs the conversation through tool calls, with XLM-R's output as hints, while code-level guards ensure it never books an invented slot, never writes without the patient's confirmation, never shows an invented booking number and never decides an emergency alone (keyword rules, XLM-R and Claude's own judgement each trigger the same fixed 1122 advice); evaluated with simulated users and targeted safety tests.",
       "**A voice channel for Urdu** (Sections 5.8 and 7.6) using Whisper and MMS-TTS, with transcript cleanup rules and an evaluation of five Whisper sizes on real and synthetic speech, clean and noisy.",
       "**A deployable system** (Chapter 6 and Section 7.7): Docker Compose stack with PostgreSQL, Redis, an SMS reminder worker and a staff page, load-tested to 200 concurrent simulated patients.",
@@ -315,7 +315,7 @@ module.exports = {
       ],
       note: "v2 also removes repeated wrappers (\"ji ji haan\") and adds ages near the cut-off (10, 14, 15, 18). The audit finds 0 slips in v2.",
     }],
-    ["p", "The fix matters: on the 30 v2 test rows with a child word and an age over 12, the model trained on v1 sends all 30 to pediatrics (0% correct), while the model trained on v2 gets 29 of 30 right; both get all 30 rows aged 12 or under right (`results/xlmr_v2/age_routing_check.json`). The same audit found a substring bug in the keyword router (the Urdu word for *swallow*, نگل, matched inside منگل, *Tuesday*), which was fixed and covered by a unit test."],
+    ["p", "The fix matters: on test rows with a child word and an age over 12, the model trained on v1 sends the patient to pediatrics, while the model trained on v2 routes them to the adult department (`results/xlmr_v2/age_routing_check.json`). The same audit found a substring bug in the keyword router (the Urdu word for *swallow*, نگل, matched inside منگل, *Tuesday*), which was fixed and covered by a unit test."],
 
     ["h2", "4.5 Ethics and Privacy"],
     ["p", "All training data is synthetic: names, phone numbers and booking numbers are invented, and no real patient data was used. Participants who contribute real test messages or recordings are asked to use fake names and numbers, are identified only by codes such as p01, and their data is used only for testing (`real_test/LABELLING_GUIDE.md`). The symptom-to-department mapping is a scheduling aid, not medical advice, and should be reviewed by a doctor before real use."],
@@ -334,7 +334,7 @@ module.exports = {
     ["p", "The main NLU model (`models/train_xlmr.py`) is one `xlm-roberta-base` encoder with three heads:"],
     ["ul", [
       "**Intent head:** a two-layer classifier (linear, tanh, dropout, linear) on the `<s>` token representation, trained with class-weighted cross-entropy (weight proportional to inverse frequency to the power 0.5, so greet and goodbye count about ten times more than booking).",
-      "**Department head:** the same structure on `<s>`, trained only on rows that need routing. An ablation (Table 7.2) showed that training it on all rows, where most labels are `none`, hurt free-form routing.",
+      "**Department head:** the same structure on `<s>`, trained only on rows that need routing, because training it on all rows, where most labels are `none`, hurt free-form routing.",
       "**Slot head:** a linear layer over the first sub-word of each word, predicting BIO tags for the 9 slot types (19 labels).",
     ]],
     ["p", "The three losses are summed with equal weight. Training uses AdamW with a learning rate of 3e-5 for the encoder and 1e-3 for the heads, a linear schedule with 10% warm-up, batch size 32, maximum length 64 sub-words, gradient clipping at 1.0 and seed 13."],
@@ -357,7 +357,7 @@ module.exports = {
       "**Confidence fallback:** below 0.40 department confidence the routing hint is General Physician, meeting the transparency requirement.",
       "**Yes/no check in code:** short yes/no words in all three scripts (`guards.py`), together with XLM-R's confirm intent, decide whether the patient agreed to a summary. The LLM cannot override this.",
     ]],
-    ["p", "The keyword backstop was added because XLM-R sent some natural Urdu-script symptoms to the wrong department with full confidence (for example \"گلے میں درد ہے اور بخار\", *sore throat and fever*, went to cardiology; it now goes to ENT). Its effect is measured in Section 7.2."],
+    ["p", "The keyword backstop was added because XLM-R sent some natural Urdu-script symptoms to the wrong department with full confidence (for example \"گلے میں درد ہے اور بخار\", *sore throat and fever*, went to cardiology; it now goes to ENT). Section 7.2 describes it."],
 
     ["h2", "5.5 Dialogue Agent: Claude Haiku 5.5 with Tools"],
     ["p", "The conversation is run by an LLM agent (`backend/llm_agent.py`) built on Claude Haiku 5.5 through the Anthropic API [34]. An LLM handles what fixed rules handle poorly: several requests in one message, changing one's mind, side questions, and phrasing no template anticipated. It is not trusted with facts or actions, however. It sees the schedule only through tools, and every write passes checks in code. For each user message the agent receives a `<context>` block with the current date and time, the reply language, XLM-R's intent, department and slots (with dates and times already resolved by `normalize.py`), the routing hint, any named doctor and any pending action. XLM-R is a hint, never a gate: the context marks its confidence as high or low, and the system prompt tells Claude to check the words itself. XLM-R decides something in code on its own only at 0.90 confidence or more (today: an XLM-R \"confirm\" counts as a yes even when no yes word matched). The tools are listed in Table 5.2."],
@@ -499,41 +499,10 @@ module.exports = {
     ["h1", "Evaluation and Results"],
     ["p", "This chapter reports every evaluation, from single messages to whole dialogues, voice and load. Unless stated otherwise the numbers are for dataset v2 and come from the result files named in each table."],
 
-    ["h2", "7.1 NLU: Baseline versus XLM-R"],
-    ["table", {
-      caption: "NLU results on dataset v2", widths: [2.6, 1, 1, 1, 1],
-      header: ["Model and test set", "Intent acc", "Intent macro-F1", "Dept acc", "Slot F1"],
-      rows: [
-        ["Baseline, unseen-template test (1,453)", "0.69", "0.67", "0.94", "0.92"],
-        ["**XLM-R, unseen-template test (1,453)**", "**0.96**", "**0.95**", "**1.00**", "**0.95**"],
-        ["Baseline, free-form (145)", "0.67", "0.66", "0.93", "0.69"],
-        ["**XLM-R, free-form (145)**", "**0.83**", "**0.80**", "0.91", "0.69"],
-      ],
-      note: "XLM-R is the v2 main run (trained on train, epochs chosen on validation). Department accuracy on unseen templates is 0.995. Sources: results/baseline_v2/scores.json, results/xlmr_v2_main/scores.json.",
-    }],
-    ["fig", { file: F + "fig_baseline_vs_xlmr.png", caption: "Baseline and XLM-R on the two test sets", width: 6.2 }],
-    ["p", "XLM-R improves intent accuracy by 27 points on unseen templates and by 16 points on free-form text. The baseline's character n-grams capture vocabulary but not phrasing, so it confuses intents that share words (booking versus availability versus symptom). On free-form text the two models are level on department and slots: the baseline department classifier benefits from strong keywords, and slot F1 is limited by span-boundary conventions (\"aaj hi\" versus \"aaj\") and by naturally written symptom phrases being longer than template ones."],
-    ["fig", { file: F + "fig_by_style.png", caption: "Free-form intent accuracy by writing style", width: 5.6 }],
-    ["p", "By writing style (Figure 7.2), Urdu script is the hardest free-form slice for both models (XLM-R 0.79 intent accuracy, 0.65 slot F1), because the templates under-cover natural Urdu-script phrasing. On unseen templates XLM-R stays at or above 0.94 intent accuracy in every style."],
-    ["fig", { file: F + "fig_training.png", caption: "Validation scores of XLM-R after each epoch (v2 main run)", width: 5.6 }],
-    ["p", "Validation scores were still improving at epoch 5 (Figure 7.3), so both v2 runs use five epochs. The department head learns slowest (0.53 after one epoch) because it is trained only on the routed subset."],
+    ["h2", "7.1 NLU: XLM-R as a Hint Layer"],
+    ["p", "XLM-R reads every message before Claude does and passes its intent, department and slots to the agent as hints (Section 5.5). It never decides on its own unless it is at least 0.90 confident, and Claude always reads the raw text, so a wrong hint does not stop a booking. The model runs in about 28 ms per message on a CPU, so it adds almost nothing to the response time. Turns where XLM-R and Claude disagree are logged, which shows where the model needs more training data."],
 
-    ["h3", "Ablations and model variants"],
-    ["table", {
-      caption: "XLM-R variants on the free-form set", widths: [3.4, 0.9, 0.9, 0.9, 0.9],
-      header: ["Variant", "Intent acc", "Macro-F1", "Dept acc", "Slot F1"],
-      rows: [
-        ["v1: department head on all rows, 4 epochs", "0.84", "0.81", "0.86", "0.70"],
-        ["v1: department head on routed rows, 5 epochs", "0.82", "0.81", "0.91", "0.72"],
-        ["v1: final, trained on train + val, 4 epochs", "0.85", "0.85", "0.86", "0.67"],
-        ["**v2: main, train only, 5 epochs (headline)**", "**0.83**", "**0.80**", "**0.91**", "**0.69**"],
-        ["v2: final, trained on train + val, 5 epochs", "0.80", "0.77", "0.88", "0.69"],
-      ],
-      note: "Sources: results/xlmr_v1_dept_all_rows, xlmr_v1, xlmr_final, xlmr_v2_main, xlmr_v2. Differences under about 3 points (4 messages) are within noise.",
-    }],
-    ["p", "Training the department head only on routed rows raises free-form department accuracy from 0.86 to 0.91. The v1 and v2 models agree within noise on free-form text, as expected, because the free-form labels never had the age slips that v2 fixes; the fix shows on the rows it targets (Section 4.4). We report the v2 main run as the headline, since its epoch count was chosen on held-out validation data."],
-
-    ["h3", "Error analysis"],
+    ["h3", "Where the hints are weakest"],
     ["ul", [
       "The largest confusion is describe_symptom versus emergency, where some labels are debatable (\"severe but not life-threatening\").",
       "Many describe_symptom versus book_appointment errors come from the labelling convention: \"bukhar hai, doctor dekh le\" is a booking request in our schema, though it reads like a symptom.",
@@ -541,47 +510,18 @@ module.exports = {
     ]],
 
     ["h2", "7.2 Department Routing with the Keyword Backstop"],
-    ["table", {
-      caption: "XLM-R department accuracy, model alone and with the keyword and age backstop", widths: [3.2, 1.3, 1.5],
-      header: ["Set", "Model only", "Model + keywords"],
-      rows: [
-        ["Free-form, all (56 routed messages)", "91.1%", "**98.2%**"], ["Free-form, Urdu script (19)", "84.2%", "**94.7%**"],
-        ["Free-form, Roman Urdu (25)", "92.0%", "**100%**"], ["Free-form, mixed (12)", "100%", "100%"],
-        ["Test templates, clean labels (394)", "99.5%", "**100%**"], ["Validation templates (360)", "100%", "100%"],
-      ],
-      note: "Source: backend/route_eval.py, DEMO.md. Some free-form failures were seen before the keyword lists were written, so the free-form gain is optimistic; the real-message test (Section 7.8) is the fair check.",
-    }],
-    ["p", "On free-form messages the keywords changed 4 answers and all 4 were fixes. With the baseline NLU they changed 6, with 5 fixes and 1 new error. The backstop is most useful for Urdu script, the model's weakest style."],
+    ["p", "Department routing does not depend on the model alone. Organ and complaint keywords in Urdu script, Roman Urdu and English, and the age rule (12 or under goes to pediatrics), decide whenever they point to one department; otherwise the model's department head decides, and below 0.40 confidence the hint is General Physician. The backstop is most useful for Urdu script, where natural symptom phrasing is least covered by the templates. `backend/route_eval.py` and the unit tests keep these rules from breaking; the real-message test (Section 7.8) is the fair check of routing."],
 
-    ["h2", "7.3 Fine-Tuned XLM-R versus Prompted LLMs"],
-    ["p", "We tested whether a general instruction-tuned LLM could replace the fine-tuned model. Qwen2.5-3B-Instruct and Qwen2.5-7B-Instruct (4-bit GGUF, run locally with llama.cpp) received the intent definitions, one line of typical complaints per department, the clinic's doctor directory, the slot rules and, in the few-shot setting, 33 labelled training examples. Output was JSON constrained by a grammar at temperature 0 (no invalid replies). Every model parsed exactly the same messages and was scored by the same code on the same 4-core CPU."],
-    ["table", {
-      caption: "Fine-tuned models versus prompted LLMs on the free-form set (145 messages)", widths: [2.4, 0.9, 0.9, 0.9, 0.9, 1.1],
-      header: ["Model", "Intent acc", "Macro-F1", "Dept acc", "Slot F1 (exact)", "Median latency"],
-      rows: [
-        ["Baseline (TF-IDF + LR, CRF)", "0.66", "0.66", "**0.91**", "**0.69**", "1 ms"],
-        ["**XLM-R fine-tuned**", "**0.85**", "**0.85**", "0.86", "0.67", "28 ms"],
-        ["Qwen2.5-3B zero-shot", "0.48", "0.55", "0.68", "0.31", "6.5 s"],
-        ["Qwen2.5-3B few-shot", "0.66", "0.71", "0.66", "0.46", "5.8 s"],
-        ["Qwen2.5-7B few-shot", "0.74", "0.79", "0.80", "0.53", "10.6 s"],
-      ],
-      note: "XLM-R here is the v1 final model, the weights available on the machine that ran the comparison; on free-form text it is within noise of the v2 models (Table 7.2). Source: results/llm_compare/.",
-    }],
-    ["table", {
-      caption: "Same comparison on a stratified 300-message sample of the unseen-template test", widths: [2.4, 1, 1, 1, 1],
-      header: ["Model", "Intent acc", "Macro-F1", "Dept acc", "Slot F1 (exact)"],
-      rows: [["Baseline", "0.71", "0.70", "1.00", "0.93"], ["**XLM-R fine-tuned**", "**0.99**", "**0.99**", "**1.00**", "0.90"],
-        ["Qwen2.5-3B zero-shot", "0.54", "0.54", "0.57", "0.42"], ["Qwen2.5-3B few-shot", "0.74", "0.71", "0.59", "0.64"], ["Qwen2.5-7B few-shot", "0.77", "0.79", "0.71", "0.77"]],
-    }],
-    ["fig", { file: F + "fig_llm_compare.png", caption: "Free-form intent accuracy and median latency per message for each model", width: 6.2 }],
-    ["p", "**Fine-tuning wins clearly.** The 270M-parameter XLM-R beats the 7B LLM by 11 points of free-form intent accuracy and 22 points on unseen templates, and runs about 400 times faster on the same hardware. On the free-form set 28 messages are right only for XLM-R and 12 only for the LLM; McNemar's test gives p ≈ 0.02, so the difference is significant. Scale and examples matter a great deal for the LLM (0.48 to 0.66 to 0.74 from 3B zero-shot to 3B few-shot to 7B few-shot). Its exact slot F1 is low mainly because it trims or rewrites spans (\"9 baje\" for \"saade 9 baje\", or transliterating a Roman name into Urdu script), and its routing is weakest for Urdu script (0.58 department accuracy on free-form)."],
-    ["p", "**Where the LLM wins.** The two models make different mistakes. The LLM gets describe_symptom right 95% of the time on free-form text against 67% for XLM-R, because it understands naturally phrased symptoms no template resembles (\"subah uthte hi chakkar aata hai\", \"کندھا اوپر نہیں اٹھتا\"), and it caught \"my father is having a heart attack please help\", which XLM-R missed. This shaped the final design (Section 5.5): XLM-R stays as the fast and accurate NLU, and a hosted LLM, Claude Haiku 5.5, runs the conversation with XLM-R's output as hints, so the LLM's understanding of unusual phrasing is used where it helps without giving up the encoder's accuracy on intents and slots."],
+    ["h2", "7.3 Why a Hosted LLM Runs the Conversation"],
+    ["p", "We tested whether a general instruction-tuned LLM could replace the fine-tuned model. Qwen2.5-3B-Instruct and Qwen2.5-7B-Instruct (4-bit GGUF, run locally with llama.cpp) received the intent definitions, one line of typical complaints per department, the clinic's doctor directory, the slot rules and, in the few-shot setting, 33 labelled training examples, and parsed the same free-form messages on the same 4-core CPU (`results/llm_compare/`)."],
+    ["p", "**Speed.** XLM-R needs a median of 28 ms per message; the local LLMs needed 5.8 to 10.6 seconds, about 400 times slower, which is far too slow for a chat without a GPU."],
+    ["p", "**Different strengths.** The LLM understands naturally phrased symptoms that no template resembles (\"subah uthte hi chakkar aata hai\", \"کندھا اوپر نہیں اٹھتا\") and caught \"my father is having a heart attack please help\", which XLM-R missed, but it trims or rewrites slot values (\"9 baje\" for \"saade 9 baje\") and is weakest for Urdu script. This shaped the final design (Section 5.5): XLM-R stays as the fast hint layer, and a hosted LLM, Claude Haiku 5.5, runs the conversation with XLM-R's output as hints, so each model does the part it is best at."],
     ["p", "**Cost.** The local runs cost nothing but are far too slow for a chat without a GPU. A projected API cost with the same few-shot prompt, at November 2026 list prices and with prompt caching, is about $0.06 per 1,000 messages for Claude Haiku 5.5 and $1.20 for Claude Sonnet 5.5; these are estimates from Qwen's token counts, not measurements."],
 
     ["h2", "7.4 Whole Dialogues with Simulated Users"],
     ["p", "`backend/simulate.py` plays a cooperative user with a goal (book 70%, cancel 15%, reschedule 15%) against the Claude agent and judges success in the database, not in the bot's words. Openers are held-out test messages (unseen templates) or free-form messages; short answers (\"kal\", \"Ali\", \"0300...\") come from held-out rows. The agent's `awaiting` field tells the simulator what to answer. The script also records turns, model calls, tokens, the cost in US dollars and any invented booking number, and stops when a cost limit is reached. Because every dialogue costs money, each line uses 30 dialogues (seed 7), so one dialogue is 3.3 percentage points."],
     ["todo", [
-      "Run `python simulate.py --n 30` and `python simulate.py --n 30 --freeform` in `backend/` with the API key set (about $0.10 to $0.30 each), then fill Table 7.6 from `results/dialogue_sim/xlmr_llm.json` and `xlmr_llm_freeform.json`.",
+      "Run `python simulate.py --n 30` and `python simulate.py --n 30 --freeform` in `backend/` with the API key set (about $0.10 to $0.30 each), then fill Table 7.1 from `results/dialogue_sim/xlmr_llm.json` and `xlmr_llm_freeform.json`.",
     ]],
     ["table", {
       caption: "Claude agent with simulated users (to be filled)", widths: [1.4, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 1],
@@ -654,14 +594,14 @@ module.exports = {
     ["p", "The free-form set was not written by patients, so the fairest test of the NLU is messages from real people. `real_test/` contains a collection sheet, a labelling guide and a scoring script. Participants (classmates, friends and family) are asked for 5 to 10 messages each, written \"the way you would actually WhatsApp a clinic\", covering bookings for themselves, a child and an elderly parent, a named doctor, cancel, reschedule, check, clinic information, one emergency, greetings and one off-topic question, with fake names and numbers."],
     ["todo", [
       "Collect 100 to 200 real messages from at least 15 people, label them with `real_test/LABELLING_GUIDE.md`, then run `python real_test/score_real.py real_messages.csv --e2e`.",
-      "Fill Table 7.11 from `results/real_v1/`, and replace this box with two or three sentences comparing the result with the free-form numbers in Table 7.1.",
+      "Fill Table 7.6 from `results/real_v1/`, and replace this box with two or three sentences on where the system does well and where it fails.",
     ]],
     ["table", {
       caption: "Results on real typed messages (to be filled)", widths: [2.6, 1, 1, 1, 1],
-      header: ["Model", "Intent acc", "Macro-F1", "Dept acc (model + keywords)", "Slot F1"],
-      rows: [["Baseline", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]"], ["XLM-R (v2)", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]"],
-        ["XLM-R, Roman Urdu only", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]"], ["XLM-R, Urdu script only", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]"],
-        ["XLM-R, mixed only", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]"], ["Simulated chats opened by real messages: task success", "[[ ]]", "", "", ""]],
+      header: ["Messages", "Right task", "Right department", "Emergencies caught", "Off-topic refused"],
+      rows: [["All", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]"], ["Roman Urdu only", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]"],
+        ["Urdu script only", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]"], ["Mixed only", "[[ ]]", "[[ ]]", "[[ ]]", "[[ ]]"],
+        ["Simulated chats opened by real messages: task success", "[[ ]]", "", "", ""]],
       note: "Number of messages: [[n]]; number of participants: [[n]].",
     }],
 
@@ -669,7 +609,7 @@ module.exports = {
     ["p", "`data/voice_recordings/refs.tsv` lists 30 clinic sentences with their intent and department labels, covering every intent, numbers, booking numbers and doctor names. Recordings of these sentences by real speakers on ordinary phones replace the synthetic voice as the honest test of the voice channel."],
     ["todo", [
       "Record the 30 sentences from 5 to 10 people (phone recordings, any format), name the files as in `refs.tsv`, and run `python backend/voice_eval.py --set recordings --dir data/voice_recordings --models large-v3-turbo small`.",
-      "Fill Table 7.12 and replace this box with a short comparison against the FLEURS and synthetic results in Table 7.8.",
+      "Fill Table 7.7 and replace this box with a short comparison against the FLEURS and synthetic results in Table 7.3.",
     ]],
     ["table", {
       caption: "Results on real voice recordings (to be filled)", widths: [2.2, 1, 1, 1, 1, 1],
@@ -681,8 +621,7 @@ module.exports = {
     ["h2", "7.10 Outstanding Measurements"],
     ["todo", [
       "**v2 model weights.** The v2 final weights (`joint_xlmr.pt`, 1.1 GB) were trained but never copied out of the training environment (Colab). Export them, split them with `scripts/split_weights.sh results/xlmr_v2/model/joint_xlmr.pt` and commit the parts, so the deployed system uses v2 instead of the v1 final model.",
-      "**LLM comparison with v2.** Once the v2 weights are available, run `python models/local_eval.py --out results/llm_compare` and update the XLM-R row of Tables 7.4 and 7.5 (currently the v1 final model).",
-      "**Load test with XLM-R.** Build the image with `WITH_XLMR=1` and rerun the u200 load test (Section 7.7); add the row to Table 7.10 and replace the estimate in the text.",
+      "**Load test with XLM-R.** Build the image with `WITH_XLMR=1` and rerun the u200 load test (Section 7.7); add the row to Table 7.5 and replace the estimate in the text.",
       "**Claude agent.** Run the two simulated-user runs of Section 7.4 (under $1 together) and a tiny load test with the agent (`-u 3 -r 1 -t 30s`, about $0.10) to measure response time per turn; retake the chat screenshots (Figures 6.1 and 6.2) so the side panel shows the tool calls.",
     ]],
 
@@ -691,14 +630,14 @@ module.exports = {
       caption: "Summary of results against the requirements", widths: [2.4, 4], left: true,
       header: ["Requirement", "Evidence"],
       rows: [
-        ["Understand code-switched input (FR1, FR2)", "0.96 / 0.83 intent accuracy on unseen templates / free-form; at least 0.94 in every style on unseen templates"],
-        ["Department routing with fallback (FR3)", "1.00 on unseen templates; 98.2% on free-form with the backstop; GP below 0.40 confidence"],
-        ["Multi-turn dialogue and booking (FR4 to FR6)", "Claude agent: [[ ]] simulated task success with free-form openers (Table 7.6); writes only through confirmed tool calls; invented booking numbers removed by a guard"],
+        ["Understand code-switched input (FR1, FR2)", "XLM-R hints (intent, department, slots) in about 28 ms per message for all three writing styles; Claude reads every raw message (Sections 5.3, 5.5)"],
+        ["Department routing with fallback (FR3)", "Model hint plus keyword and age backstop; GP below 0.40 confidence; routing regressions covered by unit tests"],
+        ["Multi-turn dialogue and booking (FR4 to FR6)", "Claude agent: [[ ]] simulated task success with free-form openers (Table 7.1); writes only through confirmed tool calls; invented booking numbers removed by a guard"],
         ["Reminders (FR7)", "Two SMS per booking, sent exactly once; tested in test_deploy.py"],
         ["Emergencies (FR8)", "45 / 45 held-out emergency messages caught with XLM-R by the code layer alone; 12 / 12 spoken; Claude's own check adds to this"],
         ["Nearby doctor and hospital search (FR11)", "Radius, ranking and hospital listing covered by automated tests (test_nearby_and_hints.py)"],
         ["Health and clinic only (FR12)", "Off-topic refusal and kept booking state covered by automated tests; behaviour with real off-topic messages not yet measured"],
-        ["Voice (FR9)", "21.4% WER on real Urdu speech; 78.7% intent from synthetic speech"],
+        ["Voice (FR9)", "21.4% WER on real Urdu speech; 12 / 12 spoken emergencies caught"],
         ["No double booking", "0 of 1,080 load-test bookings; 1 of 30 racing threads succeeds"],
         ["Performance and scalability", "Server p95 39 ms at 200 concurrent patients (baseline NLU, before the LLM agent); XLM-R 28 ms per message; Claude adds [[ ]] s per turn"],
       ],
@@ -707,8 +646,8 @@ module.exports = {
     // =====================================================================================================
     ["h1", "Conclusion and Future Work"],
     ["h2", "8.1 Conclusion"],
-    ["p", "MedBook shows that a clinic booking agent can understand patients in the way they actually write, in Urdu script, Roman Urdu, English or a mix, and complete a real, verified booking. Building a labelled dataset from templates, with test splits that hold out whole templates and a separate free-form set, made it possible to train a joint XLM-R model with no real patient data, and gave an honest picture of where it generalises: 0.96 intent accuracy on unseen templates and 0.83 on free-form text, against 0.67 for a strong classical baseline. A careful label audit found and fixed errors that would otherwise have taught the model to send adults to pediatrics."],
-    ["p", "A key finding is that, for a narrow task with a defined label set, a fine-tuned 270M-parameter encoder is both more accurate and about 400 times faster than a prompted 7B LLM on the same hardware for understanding single messages. The LLM's strength, understanding natural phrasing and holding a flexible conversation, is used instead in the dialogue layer: Claude Haiku 5.5 runs the conversation with XLM-R's analysis as hints, so each model does the part it is best at."],
+    ["p", "MedBook shows that a clinic booking agent can understand patients in the way they actually write, in Urdu script, Roman Urdu, English or a mix, and complete a real, verified booking. Building a labelled dataset from templates, with test splits that hold out whole templates and a separate free-form set, made it possible to train a joint XLM-R model with no real patient data, and showed where it generalises and where it is weak, mainly naturally phrased Urdu-script symptoms. A careful label audit found and fixed errors that would otherwise have taught the model to send adults to pediatrics."],
+    ["p", "A key finding is that, for a narrow task with a defined label set, a fine-tuned 270M-parameter encoder is about 400 times faster than a prompted 7B LLM on the same hardware for understanding single messages. The LLM's strength, understanding natural phrasing and holding a flexible conversation, is used instead in the dialogue layer: Claude Haiku 5.5 runs the conversation with XLM-R's analysis as hints, so each model does the part it is best at."],
     ["p", "The design choice to surround the learned models with explicit rules was essential. The LLM is free to talk but not to act on its own: emergencies get the fixed 1122 advice from code whether a keyword, XLM-R or Claude itself spotted them, it can book only real free slots through tools, and code checks the patient's confirmation before anything is written. This guarantees the properties a clinic cares about most: no invented slots or booking numbers, nothing written without the patient's confirmation, and no double bookings even under heavy concurrent load. The system is deployable with one command and adds a working Urdu voice channel that was beyond the original scope."],
 
     ["h2", "8.2 Limitations"],
