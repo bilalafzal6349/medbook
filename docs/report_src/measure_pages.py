@@ -18,14 +18,14 @@ def roman(k):
 
 result, body_start = {}, None
 for i, ls in enumerate(lines):
-    if "Chapter 1: Introduction" in ls:
+    if "Chapter 1. Introduction" in ls:
         body_start = i; break
 assert body_start is not None
 def label(i):
-    return str(i - body_start + 1) if i >= body_start else roman(i)   # pdf page 1 is the title page (no number), page 2 is i
+    return str(i + 1)   # pages are numbered continuously from the cover ("n of N"), as in the template
 
 src = Path(__file__).with_name("content.js").read_text(encoding="utf-8")
-heads = ["Declaration", "Certificate of Approval", "Acknowledgements", "Abstract", "Table of Contents", "List of Figures", "List of Tables", "List of Abbreviations"]
+heads = ["Declaration", "Certificate of Approval", "Abstract", "Acknowledgement", "Table of Contents", "List of Tables", "List of Figures", "List of Abbreviations"]
 start = 0
 for h in heads:
     for i in range(start, body_start):
@@ -34,9 +34,9 @@ for h in heads:
 cur = body_start
 for i in range(body_start, n):
     for l in lines[i]:
-        if re.match(r"^(Chapter \d+: .+|\d+\.\d+ .+|References|Appendix [A-Z]: .+)$", l) and not re.search(r"\.{3,}", l):
+        if re.match(r"^(Chapter \d+\. .+|\d+\.\d+(\.\d+)? .+|Appendix [A-Z]: .+)$", l) and not re.search(r"\.{3,}", l):
             result.setdefault("h:" + l, label(i))
-        m = re.match(r"^((?:Figure|Table) \d+\.\d+):", l)
+        m = re.match(r"^((?:Figure|Table) \d+\.\d+)\. ", l)
         if m:
             result.setdefault("c:" + m.group(1), label(i))
 Path(__file__).with_name("pages.json").write_text(json.dumps(result, indent=1, ensure_ascii=False))
