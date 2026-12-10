@@ -8,7 +8,7 @@ module.exports = {
   },
 
   declaration: [
-    ["p", "We declare that this report, *MedBook: A Code-Switched Conversational Agent for Clinic Appointment Scheduling and Department Routing*, and the software, dataset and experiments it describes are our own work, carried out under the supervision of Sir Muhammad Hafeez in the Department of Artificial Intelligence, Government College University, Lahore. Where we have used the work of others, including published papers, open-source software, pre-trained models and AI writing and coding assistants, it is acknowledged in the text and in the references. This work has not been submitted for any other degree or qualification."],
+    ["p", "We declare that this report, *MedBook: A Code-Switched Conversational Agent for Clinic Appointment Scheduling and Department Routing*, and the software, dataset and experiments it describes are our own work, carried out under the supervision of Muhammad Hafeez (Lecturer) in the Department of Artificial Intelligence, Government College University, Lahore. Where we have used the work of others, including published papers, open-source software, pre-trained models and AI writing and coding assistants, it is acknowledged in the text and in the references. This work has not been submitted for any other degree or qualification."],
   ],
 
   certificate: [
@@ -16,7 +16,7 @@ module.exports = {
   ],
 
   acknowledgements: [
-    ["p", "We are grateful to our supervisor, Sir Muhammad Hafeez, for guidance throughout the project, and to the faculty of the Department of Artificial Intelligence, GCU Lahore, for their feedback at the proposal and mid evaluations. We thank the classmates, friends and family members who wrote test messages and recorded voice samples for the evaluation. We also acknowledge the open-source communities behind PyTorch, Hugging Face Transformers, XLM-RoBERTa, Whisper, MMS, FastAPI, Next.js, PostgreSQL and llama.cpp, without whom a project of this scope would not have been possible in one year. [[Add any personal acknowledgements.]]"],
+    ["p", "We are grateful to our supervisor, Muhammad Hafeez (Lecturer), for guidance throughout the project, and to the faculty of the Department of Artificial Intelligence, GCU Lahore, for their feedback at the proposal and mid evaluations. We thank the classmates, friends and family members who wrote test messages and recorded voice samples for the evaluation. We also acknowledge the open-source communities behind PyTorch, Hugging Face Transformers, XLM-RoBERTa, Whisper, MMS, FastAPI, Next.js, PostgreSQL and llama.cpp, without whom a project of this scope would not have been possible in one year. [[Add any personal acknowledgements.]]"],
   ],
 
   abstract: [

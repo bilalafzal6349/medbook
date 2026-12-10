@@ -180,8 +180,8 @@ function titlePage() {
     }),
     c("Session 2023 to 2027", 22, { before: 240, after: 600 }),
     c("Supervised by", 22, { after: 60 }),
-    c("**Sir Muhammad Hafeez**", 24, { after: 60 }),
-    c("Lecturer, Department of Artificial Intelligence", 22, { after: 700 }),
+    c("**Muhammad Hafeez (Lecturer)**", 24, { after: 60 }),
+    c("Department of Artificial Intelligence", 22, { after: 700 }),
     c("A report submitted in partial fulfilment of the requirements for the degree of", 22, { after: 60 }),
     c("Bachelor of Science in Artificial Intelligence", 24, { bold: true }),
   ];
@@ -212,7 +212,7 @@ const body = render(C.body);   // render first so the figure/table lists are kno
 const preface = [
   ...frontSection("Declaration", C.declaration), ...signLines(C.meta.students.map((s) => s[0])),
   ...frontSection("Certificate of Approval", C.certificate),
-  ...signLines(["Supervisor: Sir Muhammad Hafeez", "Internal examiner", "External examiner", "Chairperson, Department of AI"]),
+  ...signLines(["Supervisor: Muhammad Hafeez (Lecturer)", "Internal examiner", "External examiner", "Chairperson, Department of AI"]),
   ...frontSection("Acknowledgements", C.acknowledgements),
   ...frontSection("Abstract", C.abstract),
   new Paragraph({ heading: HeadingLevel.HEADING_1, pageBreakBefore: true, children: [new TextRun("Table of Contents")] }),
