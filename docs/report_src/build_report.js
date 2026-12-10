@@ -161,29 +161,44 @@ function render(blocks) {
 
 // ---------- front matter ----------
 function titlePage() {
-  const c = (t, size, opts = {}) => new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: opts.after ?? 120, before: opts.before ?? 0 },
-    children: runs(t, { size, bold: opts.bold, color: opts.color }) });
-  const team = C.meta.students;
+  // Cover layout follows the department's standard cover: university name, logo, course line, teal title,
+  // a rule, a member table with a teal header, then bold label / value lines.
+  const INK = "1F2933", GREY = "52606D", TEAL = "00525C";
+  const SANS = "Arial", SERIF = "Georgia";
+  const p = (children, opts = {}) => new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: opts.before ?? 0, after: opts.after ?? 0 },
+    border: opts.rule ? { bottom: { style: BorderStyle.SINGLE, size: 6, color: INK, space: 8 } } : undefined, children });
+  const t = (text, size, o = {}) => new TextRun({ text, size, font: o.font || SANS, bold: o.bold, italics: o.italics, color: o.color || INK });
+  const logo = fs.readFileSync(path.join(__dirname, "gcu_logo.png"));
+  const cellBorder = { style: BorderStyle.SINGLE, size: 4, color: "B8CDD1" };
+  const borders = { top: cellBorder, bottom: cellBorder, left: cellBorder, right: cellBorder };
+  const W = [800, 4400, 2200];
+  const cell = (text, i, o = {}) => new TableCell({
+    width: { size: W[i], type: WidthType.DXA }, borders, verticalAlign: VerticalAlign.CENTER,
+    shading: o.fill ? { type: ShadingType.CLEAR, color: "auto", fill: o.fill } : undefined,
+    margins: { top: 80, bottom: 80, left: 120, right: 120 },
+    children: [new Paragraph({ alignment: i === 1 ? AlignmentType.LEFT : AlignmentType.CENTER,
+      children: [t(text, 20, { bold: o.bold, color: o.color })] })] });
+  const header = new TableRow({ tableHeader: true, children: ["No.", "Group member", "Roll number"].map((h, i) => cell(h, i, { bold: true, color: "FFFFFF", fill: TEAL })) });
+  const rows = C.meta.students.map(([n, r], k) => new TableRow({ children: [String(k + 1), n, r].map((x, i) =>
+    cell(x, i, { bold: i === 1, fill: k % 2 ? "FFFFFF" : "F4F8F9" })) }));
+  const info = (label, value, before = 0) => p([t(label + ": ", 22, { bold: true }), t(value, 22)], { before, after: 40 });
   return [
-    c("GOVERNMENT COLLEGE UNIVERSITY, LAHORE", 30, { bold: true, before: 400 }),
-    c("Department of Artificial Intelligence", 26, { after: 600 }),
-    c("FINAL YEAR PROJECT REPORT", 24, { bold: true, color: ACCENT, after: 500 }),
-    c("MedBook", 52, { bold: true, color: ACCENT, after: 160 }),
-    c("A Code-Switched Conversational Agent for Clinic Appointment Scheduling and Department Routing", 30, { bold: true, after: 700 }),
-    c("Submitted by", 22, { after: 120 }),
-    new Table({
-      width: { size: 6000, type: WidthType.DXA }, columnWidths: [3600, 2400], alignment: AlignmentType.CENTER,
-      rows: team.map(([n, r]) => new TableRow({ children: [n, r].map((t, i) => new TableCell({
-        width: { size: [3600, 2400][i], type: WidthType.DXA },
-        borders: { top: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }, bottom: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }, left: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }, right: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" } },
-        children: [new Paragraph({ alignment: i ? AlignmentType.RIGHT : AlignmentType.LEFT, spacing: { after: 60 }, children: [new TextRun({ text: t, size: 24, bold: !i })] })] })) })),
-    }),
-    c("Session 2023 to 2027", 22, { before: 240, after: 600 }),
-    c("Supervised by", 22, { after: 60 }),
-    c("**Muhammad Hafeez (Lecturer)**", 24, { after: 60 }),
-    c("Department of Artificial Intelligence", 22, { after: 700 }),
-    c("A report submitted in partial fulfilment of the requirements for the degree of", 22, { after: 60 }),
-    c("Bachelor of Science in Artificial Intelligence", 24, { bold: true }),
+    p([t("GOVERNMENT COLLEGE UNIVERSITY (GCU)", 32, { font: SERIF, bold: true })], { before: 200 }),
+    p([t("LAHORE", 32, { font: SERIF, bold: true })], { after: 80 }),
+    p([t("Department of Artificial Intelligence", 25, { font: SERIF, italics: true, color: GREY })], { after: 240 }),
+    p([new ImageRun({ type: "png", data: logo, transformation: { width: 125, height: Math.round(125 * 486 / 411) },
+      altText: { title: "GCU Lahore logo", description: "Government College University Lahore logo", name: "gcu_logo.png" } })], { after: 240 }),
+    p([t("Final Year Project Report", 26, { bold: true, color: GREY })], { after: 160 }),
+    p([t("MedBook:", 36, { bold: true, color: TEAL })], { after: 40 }),
+    p([t("A Code-Switched Conversational Agent for Clinic Appointment Scheduling and Department Routing", 32, { bold: true, color: TEAL })], { after: 160 }),
+    p([t("A report submitted in partial fulfilment of the requirements for the degree of Bachelor of Science in Artificial Intelligence", 19, { italics: true, color: GREY })], { after: 240, rule: true }),
+    p([t("Group Members", 24, { bold: true, color: TEAL })], { before: 280, after: 160 }),
+    new Table({ width: { size: W.reduce((a, b) => a + b), type: WidthType.DXA }, columnWidths: W, alignment: AlignmentType.CENTER, rows: [header, ...rows] }),
+    info("Department", "Department of Artificial Intelligence", 360),
+    info("Program", "BS Artificial Intelligence"),
+    info("Supervisor", "Muhammad Hafeez (Lecturer)"),
+    info("Session", "2023 to 2027"),
+    info("Submission Date", "December 2026"),
   ];
 }
 
