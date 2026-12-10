@@ -208,7 +208,7 @@ function frontSection(title, blocks) {
 }
 
 function signLines(names) {
-  return names.map((n) => new Paragraph({ spacing: { before: 360, after: 0 }, tabStops: [{ type: TabStopType.LEFT, position: 4200 }],
+  return names.map((n) => new Paragraph({ spacing: { before: 360, after: 0 }, tabStops: [{ type: TabStopType.LEFT, position: 4800 }],
     children: [new TextRun({ text: n }), new TextRun({ text: "\t____________________________" })] }));
 }
 
