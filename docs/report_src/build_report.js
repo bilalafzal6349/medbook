@@ -184,9 +184,9 @@ function titlePage() {
     c("A project submitted in partial fulfillment of the", 26, { after: 0 }),
     c("requirements for the Degree", 26, { after: 120 }),
     c("of", 26, { after: 120 }),
-    c("BS in Artificial Intelligence", 26, { after: 360 }),
-    new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 480 }, children: [new ImageRun({ type: "png", data: logo,
-      transformation: { width: 150, height: Math.round(150 * 566 / 614) },
+    c("BS in Artificial Intelligence", 26, { after: 300 }),
+    new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 360 }, children: [new ImageRun({ type: "png", data: logo,
+      transformation: { width: 227, height: Math.round(227 * imageSize(logo).height / imageSize(logo).width) },   // 170.6 pt wide, as in the template
       altText: { title: "GCU Lahore logo", description: "Government College University Lahore logo", name: "gcu_logo.png" } })] }),
     c("Department of Artificial Intelligence", 28, { after: 160 }),
     c("GC University, Lahore", 28),
