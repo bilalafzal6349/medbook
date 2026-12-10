@@ -186,7 +186,7 @@ function titlePage() {
     c("of", 26, { after: 120 }),
     c("BS in Artificial Intelligence", 26, { after: 300 }),
     new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 360 }, children: [new ImageRun({ type: "png", data: logo,
-      transformation: { width: 227, height: Math.round(227 * imageSize(logo).height / imageSize(logo).width) },   // 170.6 pt wide, as in the template
+      transformation: { width: 227, height: Math.round(227 * imageSize(logo).height / imageSize(logo).width) },   // 170.6 pt wide, as in the template; colour crest from the department cover
       altText: { title: "GCU Lahore logo", description: "Government College University Lahore logo", name: "gcu_logo.png" } })] }),
     c("Department of Artificial Intelligence", 28, { after: 160 }),
     c("GC University, Lahore", 28),
