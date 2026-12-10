@@ -17,11 +17,13 @@ const { imageSize } = (() => {
 const ROOT = path.resolve(__dirname, "..", "..");
 const C = require("./content.js");
 
-const FONT = "Times New Roman";
+// House style follows the department template (Arial, teal headings, teal table headers, GCU running header).
+const FONT = "Arial";
+const INK = "1F2933", GREY = "52606D", TEAL = "00525C", TEAL2 = "0B6E7B";
 const PAGE_W = 11906, PAGE_H = 16838;           // A4
 const MARGIN_L = 1800, MARGIN_R = 1440;         // 1.25" binding side, 1" right
 const TEXT_W = PAGE_W - MARGIN_L - MARGIN_R;    // 8666 DXA
-const ACCENT = "1F4E79";
+const ACCENT = TEAL;
 
 let figNo = { ch: 0, n: 0 }, tabNo = { ch: 0, n: 0 };
 let chapter = 0;
@@ -39,7 +41,7 @@ function runs(text, base = {}) {
     const t = m[0];
     if (t.startsWith("**")) out.push(new TextRun({ text: t.slice(2, -2), bold: true, ...base }));
     else if (t.startsWith("[[")) out.push(new TextRun({ text: "[" + t.slice(2, -2) + "]", bold: true, highlight: "yellow", ...base }));
-    else if (t.startsWith("`")) out.push(new TextRun({ text: t.slice(1, -1), font: "Consolas", size: (base.size || 24) - 3, ...base, font: "Consolas" }));
+    else if (t.startsWith("`")) out.push(new TextRun({ text: t.slice(1, -1), font: "Consolas", size: (base.size || 22) - 2, ...base, font: "Consolas" }));
     else out.push(new TextRun({ text: t.slice(1, -1), italics: true, ...base }));
     last = m.index + t.length;
   }
@@ -50,13 +52,13 @@ function runs(text, base = {}) {
 const P = (text, opts = {}) => new Paragraph({
   children: runs(text, opts.run || {}),
   alignment: opts.align || AlignmentType.JUSTIFIED,
-  spacing: { after: opts.after ?? 120, before: opts.before ?? 0, line: opts.line ?? 336 },
+  spacing: { after: opts.after ?? 140, before: opts.before ?? 0, line: opts.line ?? 300 },
   indent: opts.indent,
   keepNext: opts.keepNext,
   style: opts.style,
 });
 
-const border = { style: BorderStyle.SINGLE, size: 4, color: "9A9893" };
+const border = { style: BorderStyle.SINGLE, size: 4, color: "B8CDD1" };
 const borders = { top: border, bottom: border, left: border, right: border };
 
 function caption(kind, text) {
@@ -64,7 +66,7 @@ function caption(kind, text) {
   if (kind === "Figure") { figNo.n++; label = `Figure ${chapter}.${figNo.n}`; figList.push(`${label}: ${text}`); }
   else { tabNo.n++; label = `Table ${chapter}.${tabNo.n}`; tabList.push(`${label}: ${text}`); }
   return new Paragraph({
-    children: [new TextRun({ text: label + ": ", bold: true, size: 20 }), ...runs(text, { size: 20 })],
+    children: [new TextRun({ text: label + ": ", bold: true, italics: true, size: 18, color: GREY }), ...runs(text, { size: 18, italics: true, color: GREY })],
     alignment: AlignmentType.CENTER,
     spacing: { before: kind === "Figure" ? 60 : 200, after: kind === "Figure" ? 240 : 80 },
     keepNext: kind === "Table",
@@ -77,22 +79,22 @@ function table(t) {
     ? t.widths.map((w) => Math.round((w / t.widths.reduce((a, b) => a + b, 0)) * TEXT_W))
     : Array(n).fill(Math.floor(TEXT_W / n));
   const fix = TEXT_W - widths.reduce((a, b) => a + b, 0); widths[widths.length - 1] += fix;
-  const fs = t.size || 19;
-  const cell = (txt, i, head, shade) => new TableCell({
+  const fs = t.size || 18;
+  const cell = (txt, i, head, shade, zebra) => new TableCell({
     borders, width: { size: widths[i], type: WidthType.DXA },
-    shading: head ? { fill: "DCE6F1", type: ShadingType.CLEAR, color: "auto" } : shade ? { fill: "F4F3F0", type: ShadingType.CLEAR, color: "auto" } : undefined,
-    margins: { top: 50, bottom: 50, left: 90, right: 90 },
+    shading: head ? { fill: TEAL, type: ShadingType.CLEAR, color: "auto" } : shade ? { fill: "E8F1F2", type: ShadingType.CLEAR, color: "auto" } : zebra ? { fill: "F4F8F9", type: ShadingType.CLEAR, color: "auto" } : undefined,
+    margins: { top: 60, bottom: 60, left: 100, right: 100 },
     verticalAlign: VerticalAlign.CENTER,
     children: String(txt).split("\n").map((line) => new Paragraph({
-      children: runs(line, { size: fs, bold: head || undefined }),
+      children: runs(line, head ? { size: fs, bold: true, color: "FFFFFF" } : { size: fs }),
       alignment: i === 0 || t.left ? AlignmentType.LEFT : AlignmentType.CENTER,
       spacing: { after: 0, line: 252 },
     })),
   });
   const rows = [new TableRow({ tableHeader: true, children: t.header.map((h, i) => cell(h, i, true)) })];
-  t.rows.forEach((r, ri) => rows.push(new TableRow({ cantSplit: true, children: r.map((c, i) => cell(c, i, false, t.highlightRows && t.highlightRows.includes(ri))) })));
+  t.rows.forEach((r, ri) => rows.push(new TableRow({ cantSplit: true, children: r.map((c, i) => cell(c, i, false, t.highlightRows && t.highlightRows.includes(ri), ri % 2 === 0)) })));
   return [...(t.noCaption ? [] : [caption("Table", t.caption)]), new Table({ width: { size: TEXT_W, type: WidthType.DXA }, columnWidths: widths, rows }),
-    ...(t.note ? [P(t.note, { run: { size: 19, italics: true }, after: 200, before: 60, align: AlignmentType.LEFT })] : [new Paragraph({ spacing: { after: 160 }, children: [] })])];
+    ...(t.note ? [P(t.note, { run: { size: 17, italics: true, color: GREY }, after: 200, before: 60, align: AlignmentType.LEFT })] : [new Paragraph({ spacing: { after: 160 }, children: [] })])];
 }
 
 function figure(f) {
@@ -119,12 +121,12 @@ function placeholder(text) {
     width: { size: TEXT_W, type: WidthType.DXA }, columnWidths: [TEXT_W],
     rows: [new TableRow({ children: [new TableCell({
       width: { size: TEXT_W, type: WidthType.DXA },
-      borders: { top: { style: BorderStyle.DASHED, size: 8, color: "C98500" }, bottom: { style: BorderStyle.DASHED, size: 8, color: "C98500" },
-        left: { style: BorderStyle.DASHED, size: 8, color: "C98500" }, right: { style: BorderStyle.DASHED, size: 8, color: "C98500" } },
-      shading: { fill: "FFF6DC", type: ShadingType.CLEAR, color: "auto" },
+      borders: { top: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }, bottom: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
+        left: { style: BorderStyle.SINGLE, size: 24, color: TEAL }, right: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" } },
+      shading: { fill: "E8F1F2", type: ShadingType.CLEAR, color: "auto" },
       margins: { top: 100, bottom: 100, left: 160, right: 160 },
-      children: [new Paragraph({ children: [new TextRun({ text: "TO COMPLETE BEFORE SUBMISSION", bold: true, size: 19, color: "8A5A00" })], spacing: { after: 60 } }),
-        ...text.map((t) => new Paragraph({ children: runs(t, { size: 21 }), spacing: { after: 60, line: 288 } }))],
+      children: [new Paragraph({ children: [new TextRun({ text: "To complete before submission", bold: true, size: 19, color: TEAL })], spacing: { after: 60 } }),
+        ...text.map((t) => new Paragraph({ children: runs(t, { size: 19 }), spacing: { after: 60, line: 288 } }))],
     })] })],
   }), new Paragraph({ spacing: { after: 160 }, children: [] })];
 }
@@ -149,9 +151,9 @@ function render(blocks) {
     else if (kind === "table") out.push(...table(a));
     else if (kind === "fig") out.push(...figure(a));
     else if (kind === "todo") out.push(...placeholder(a));
-    else if (kind === "quote") out.push(P(a, { indent: { left: 567, right: 567 }, run: { size: 22 }, align: AlignmentType.LEFT }));
-    else if (kind === "code") out.push(...a.split("\n").map((l, i, arr) => new Paragraph({ children: [new TextRun({ text: l || " ", font: "Consolas", size: 18 })],
-      spacing: { after: i === arr.length - 1 ? 160 : 0, line: 240 }, indent: { left: 360 }, shading: { fill: "F4F3F0", type: ShadingType.CLEAR, color: "auto" } })));
+    else if (kind === "quote") out.push(P(a, { indent: { left: 567, right: 567 }, run: { size: 21, italics: true }, align: AlignmentType.LEFT }));
+    else if (kind === "code") out.push(...a.split("\n").map((l, i, arr) => new Paragraph({ children: [new TextRun({ text: l || " ", font: "Consolas", size: 17 })],
+      spacing: { after: i === arr.length - 1 ? 160 : 0, line: 240 }, indent: { left: 360 }, shading: { fill: "F6F9FA", type: ShadingType.CLEAR, color: "auto" } })));
     else if (kind === "ref") out.push(...a.map((r, i) => new Paragraph({ children: [new TextRun({ text: `[${i + 1}]\t` }), ...runs(r)],
       tabStops: [{ type: TabStopType.LEFT, position: 600 }], indent: { left: 600, hanging: 600 }, spacing: { after: 100, line: 288 }, alignment: AlignmentType.LEFT })));
     else throw new Error("unknown block " + kind);
@@ -163,7 +165,6 @@ function render(blocks) {
 function titlePage() {
   // Cover layout follows the department's standard cover: university name, logo, course line, teal title,
   // a rule, a member table with a teal header, then bold label / value lines.
-  const INK = "1F2933", GREY = "52606D", TEAL = "00525C";
   const SANS = "Arial", SERIF = "Georgia";
   const p = (children, opts = {}) => new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: opts.before ?? 0, after: opts.after ?? 0 },
     border: opts.rule ? { bottom: { style: BorderStyle.SINGLE, size: 6, color: INK, space: 8 } } : undefined, children });
@@ -218,7 +219,7 @@ function tocLine(level, text, page, front = false, list = false) {
     tabStops: [{ type: TabStopType.RIGHT, position: TEXT_W, leader: "dot" }],
     indent: { left: list ? 0 : level === 1 ? 0 : 440, hanging: list ? 0 : 0 },
     spacing: { before: level === 1 && !list ? 120 : 0, after: 40, line: 276 },
-    children: [new TextRun({ text, bold: level === 1 && !front && !list, size: list ? 22 : 24 }), new TextRun({ text: "\t" + page, size: list ? 22 : 24 })],
+    children: [new TextRun({ text, bold: level === 1 && !front && !list, size: list ? 20 : 22 }), new TextRun({ text: "\t" + page, size: list ? 20 : 22 })],
   });
 }
 
@@ -248,10 +249,11 @@ const numbering = { config: [
 ] };
 
 const footer = (fmt) => new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER,
-  children: [new TextRun({ children: [PageNumber.CURRENT], size: 20 })] })] });
-const header = new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT,
-  border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: "BFBFBF", space: 4 } },
-  children: [new TextRun({ text: "MedBook: Final Year Project Report", size: 18, color: "7F7F7F", italics: true })] })] });
+  children: [new TextRun({ text: "MedBook  |  Final Year Project Report  |  Page ", size: 16, color: GREY }),
+    new TextRun({ children: [PageNumber.CURRENT], size: 18, bold: true, color: TEAL })] })] });
+const header = new Header({ children: [new Paragraph({ alignment: AlignmentType.CENTER,
+  border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: "B8C7CA", space: 4 } },
+  children: [new TextRun({ text: "GOVERNMENT COLLEGE UNIVERSITY LAHORE  |  DEPARTMENT OF ARTIFICIAL INTELLIGENCE", size: 15, bold: true, color: TEAL })] })] });
 
 const page = { size: { width: PAGE_W, height: PAGE_H }, margin: { top: 1440, bottom: 1440, left: MARGIN_L, right: MARGIN_R, header: 708, footer: 708 } };
 
@@ -259,20 +261,21 @@ const doc = new Document({
   creator: "MedBook FYP team", title: "MedBook: Final Year Project Report",
   description: "Final report for the MedBook FYP", features: { updateFields: true },
   styles: {
-    default: { document: { run: { font: FONT, size: 24 } } },
+    default: { document: { run: { font: FONT, size: 22, color: INK } } },
     paragraphStyles: [
       { id: "Heading1", name: "Heading 1", basedOn: "Normal", next: "Normal", quickFormat: true,
-        run: { font: FONT, size: 34, bold: true, color: ACCENT }, paragraph: { spacing: { before: 0, after: 360 }, keepNext: true, outlineLevel: 0 } },
+        run: { font: FONT, size: 32, bold: true, color: TEAL }, paragraph: { spacing: { before: 0, after: 280 }, keepNext: true, outlineLevel: 0,
+          border: { bottom: { style: BorderStyle.SINGLE, size: 8, color: TEAL, space: 3 } } } },
       { id: "Heading2", name: "Heading 2", basedOn: "Normal", next: "Normal", quickFormat: true,
-        run: { font: FONT, size: 28, bold: true, color: ACCENT }, paragraph: { spacing: { before: 300, after: 140 }, keepNext: true, outlineLevel: 1 } },
+        run: { font: FONT, size: 25, bold: true, color: TEAL2 }, paragraph: { spacing: { before: 280, after: 120 }, keepNext: true, outlineLevel: 1 } },
       { id: "Heading3", name: "Heading 3", basedOn: "Normal", next: "Normal", quickFormat: true,
-        run: { font: FONT, size: 24, bold: true }, paragraph: { spacing: { before: 220, after: 100 }, keepNext: true, outlineLevel: 2 } },
+        run: { font: FONT, size: 22, bold: true, color: "1F4D78" }, paragraph: { spacing: { before: 200, after: 80 }, keepNext: true, outlineLevel: 2 } },
     ],
   },
   numbering,
   sections: [
     { properties: { page }, children: titlePage() },
-    { properties: { page: { ...page, pageNumbers: { start: 1, formatType: NumberFormat.LOWER_ROMAN } } }, footers: { default: footer() }, children: preface },
+    { properties: { page: { ...page, pageNumbers: { start: 1, formatType: NumberFormat.LOWER_ROMAN } } }, headers: { default: header }, footers: { default: footer() }, children: preface },
     { properties: { page: { ...page, pageNumbers: { start: 1, formatType: NumberFormat.DECIMAL } } }, headers: { default: header }, footers: { default: footer() }, children: body },
   ],
 });
