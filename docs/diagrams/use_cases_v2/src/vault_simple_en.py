@@ -3,8 +3,8 @@ import sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import D, STYLE
 OUT = sys.argv[1]
 W, H = 1500, 560
-d = D(W, H, "Health Vault: simple workflow (proposed)",
-      "The patient owns the reports. A doctor sees them only for a booked appointment, with the patient's consent, for a limited time.")
+d = D(W, H, "Patient Profile: simple workflow",
+      "Old illnesses, reports and prescriptions in one profile, never lost. A doctor sees it only for a booked appointment, with the patient's consent, for a limited time.")
 BW, BH, Y = 300, 150, 230
 xs = [190, 540, 890, 1240]
 steps = [("patient", "1. Create account", "Enter phone number\nOne-time code (OTP) by SMS\nCorrect code = account ready"),

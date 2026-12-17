@@ -7,8 +7,8 @@ lanes = [("Patient", "web page / chat", "patient"), ("MedBook bot +\nweb app", "
          ("Code guards +\nvault DB", "can_read, consents, access_log", "db"), ("SMS service", "reminders.py gateway", "ext"),
          ("Doctor", "doctor portal /doctor", "ext")]
 W = LW + 110 + 14 * CW + 110
-d = D(W, 0, "MedBook Health Vault: business process flow (proposed)",
-      "Patient signs up, uploads old medical history and shares it with the doctor they booked. Code checks consent on every doctor click; "
+d = D(W, 0, "MedBook Patient Profile: business process flow",
+      "Patient signs up, keeps their whole medical history in one profile and shares it with the doctor they booked. Code checks consent on every doctor click; "
       "access ends on revoke or 72 h after the visit.")
 T = d.top + 12
 d.h = T + len(lanes) * LH + 70
