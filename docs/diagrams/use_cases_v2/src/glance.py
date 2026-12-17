@@ -4,7 +4,7 @@ from lib import D, STYLE
 OUT = sys.argv[1]
 W, H = 1600, 1040
 d = D(W, H, "MedBook at a glance",
-      "Every patient keeps one profile with their whole medical history, and books the right doctor by simply chatting.")
+      "An AI agent that remembers each patient's medical history for them, and books the right doctor through a conversation.")
 def card(x, y, w, h, k, head, body, hs=18, bs=14, dash=None):
     f, s_, tc = STYLE[k]
     d.rect(x, y, w, h, "#FFFFFF" if dash else f, s_, 2, 12, dash)
@@ -13,10 +13,10 @@ def card(x, y, w, h, k, head, body, hs=18, bs=14, dash=None):
 # patient profile band (main feature)
 f, s_, tc = STYLE["patient"]
 d.rect(40, 110, 1520, 150, "#FFF8E6", "#C27C0E", 3, 14)
-d.text(800, 142, "Patient Profile: the main feature", 22, "bold", "#5A3B0A")
-cols = [("Whole history in one place", "Old illnesses, allergies, medicines,\nreports, prescriptions, lab results"),
-        ("Never lost, no papers", "Patients forget old illnesses and lose\nprescriptions; the profile remembers"),
-        ("Shared only with consent", "The booked doctor sees it around the\nvisit; every view is logged")]
+d.text(800, 142, "AI Patient Profile: the patient never has to remember their history", 22, "bold", "#5A3B0A")
+cols = [("Builds itself (proposed)", "AI reads uploaded prescriptions and reports\nand saves what the patient tells the agent"),
+        ("Never forgotten, never lost", "Old illnesses, allergies, medicines and\nreports stay in one place, no papers"),
+        ("AI summary for the doctor (proposed)", "Shared with the booked doctor only with\nconsent; every view is logged")]
 for i, (h_, b_) in enumerate(cols):
     cx = 300 + i * 500
     d.text(cx, 180, h_, 16, "bold", "#5A3B0A"); d.text(cx, 222, b_, 14, color="#5A3B0A")
@@ -24,14 +24,14 @@ d.add('<g transform="translate(0,180)">')
 card(40, 170, 330, 330, "patient", "Patient", "Types or speaks in\nUrdu script, Roman Urdu,\nEnglish or a mix\n\n\"mujhe kal skin\nspecialist ko\ndikhana hai\"\n\nWeb chat or microphone")
 # MedBook core container
 d.rect(450, 130, 640, 410, "#F5FBF8", STYLE["bot"][1], 2, 14)
-d.text(770, 160, "MedBook chatbot", 20, "bold", STYLE["bot"][2])
-card(480, 185, 580, 100, "llm", "1. Understands", "Claude reads the message in any script and asks\nfor what is missing: department, day, time, name", hs=16, bs=13.5)
-card(480, 300, 580, 100, "alert", "2. Keeps the patient safe", "Emergency words (\"seene mein dard\") -> fixed Rescue 1122 advice\nOnly health and clinic topics are answered", hs=16, bs=13.5)
+d.text(770, 160, "MedBook AI agent", 20, "bold", STYLE["bot"][2])
+card(480, 185, 580, 100, "llm", "1. Understands any language", "Claude AI agent reads Urdu, Roman Urdu, English or a mix,\ntyped or spoken, and asks for what is missing", hs=16, bs=13.5)
+card(480, 300, 580, 100, "alert", "2. AI triage and safety", "Symptom -> right department (8 departments)\nEmergency (\"seene mein dard\") -> fixed Rescue 1122 advice", hs=16, bs=13.5)
 card(480, 415, 580, 100, "db", "3. Acts only on real data", "Offers only real free slots from the database\nWrites a booking only after the patient says \"haan\"", hs=16, bs=13.5)
 # outcomes
 ox, ow, oh = 1170, 390, 88
 outs = [("Book, cancel, reschedule", "Booking number MB-xxxx"),
-        ("Right department", "Symptom -> 1 of 8 departments"),
+        ("Right department", "AI triage from the symptom"),
         ("Nearby doctors", "17 hospitals in Lahore, by distance"),
         ("SMS reminders", "A day before and on the day")]
 for i, (h_, b_) in enumerate(outs):
@@ -50,16 +50,16 @@ d.label(1365, 570, "profile shared at booking", 13)
 by, bh = 600, 150
 card(450, by, 300, bh, "ext", "Doctor portal", "Sees own appointments\nOpens the patient profile\nMarks completed / no-show", hs=16, bs=13.5)
 card(790, by, 300, bh, "admin", "Admin dashboard", "Hospitals, doctors, hours\nAll bookings, by status\nSends reminders now", hs=16, bs=13.5)
-card(1170, by, 390, bh, "ext", "Doctor sees the profile", "At the visit, with the patient's consent\nWhole history on one screen\nPatient gets an SMS for each view", hs=16, bs=13.5)
+card(1170, by, 390, bh, "ext", "Doctor sees the profile", "AI summary + whole history on one screen\nOnly with the patient's consent\nPatient gets an SMS for each view", hs=16, bs=13.5)
 d.add("</g>")
 d.path([(205, 260), (205, 350)], head="ah", tail=True)
 d.label(205, 300, "uploads history", 13)
 # legend
 ly = 990
-items = [("patient", "Patient side"), ("bot", "MedBook chatbot"), ("llm", "Claude (language model)"), ("alert", "Safety"),
+items = [("patient", "Patient side"), ("bot", "MedBook AI agent"), ("llm", "AI models"), ("alert", "Safety"),
          ("db", "Database and guards"), ("ext", "Doctor"), ("admin", "Clinic admin")]
 lx = 40
 for k, t in items:
     f, s_, tc = STYLE[k]; d.rect(lx, ly - 11, 26, 22, f, s_, 1.4, 5); d.text(lx + 34, ly, t, 13, anchor="start"); lx += 50 + len(t) * 7.6
-d.rect(lx, ly - 11, 26, 22, "#FFF8E6", "#C27C0E", 2, 5); d.text(lx + 34, ly, "Patient Profile", 13, anchor="start")
+d.rect(lx, ly - 11, 26, 22, "#FFF8E6", "#C27C0E", 2, 5); d.text(lx + 34, ly, "AI Patient Profile", 13, anchor="start")
 print(d.save("00_medbook_at_a_glance", OUT), d.w, d.h)

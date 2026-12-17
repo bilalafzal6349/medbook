@@ -3,14 +3,14 @@ import sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import D, STYLE
 OUT = sys.argv[1]
 W, H = 1500, 560
-d = D(W, H, "Patient Profile: simple workflow",
-      "Old illnesses, reports and prescriptions in one profile, never lost. A doctor sees it only for a booked appointment, with the patient's consent, for a limited time.")
+d = D(W, H, "AI Patient Profile: simple workflow",
+      "The AI remembers the history so the patient does not have to. A doctor sees it only for a booked appointment, with the patient's consent, for a limited time.")
 BW, BH, Y = 300, 150, 230
 xs = [190, 540, 890, 1240]
 steps = [("patient", "1. Create account", "Enter phone number\nOne-time code (OTP) by SMS\nCorrect code = account ready"),
-         ("patient", "2. Upload history", "Lab reports, prescriptions, X-rays\n(photo or PDF)\nOnly the patient can see them"),
+         ("patient", "2. AI builds the history", "Photo of a prescription or report\nAI reads illnesses, medicines,\nallergies; patient confirms"),
          ("bot", "3. Book and share", "Book a doctor in the chat\nBot asks: \"Dr Ahmed ke saath\nhistory share karein?\""),
-         ("db", "4. Doctor views", "\"Patient file\" button in portal\nWhole history in one place\nPatient gets an SMS each view")]
+         ("db", "4. Doctor views", "AI summary + whole history\nin the doctor portal\nPatient gets an SMS each view")]
 for i, (k, head, body) in enumerate(steps):
     f, s_, tc = STYLE[k]
     d.rect(xs[i] - BW / 2, Y - BH / 2, BW, BH, f, s_, 2, 12)

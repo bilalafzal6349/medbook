@@ -8,7 +8,7 @@ d = D(W, H, "Booking an appointment: simple workflow",
 BW, BH, Y = 300, 160, 200
 xs = [190, 540, 890, 1240]
 steps = [("patient", "1. Patient writes", "\"Mujhe kal skin specialist\nko dikhana hai\"\nText or voice, any script"),
-         ("llm", "2. MedBook understands", "Intent: book\nDepartment: dermatology\nDate: tomorrow"),
+         ("llm", "2. AI agent understands", "Intent: book\nDepartment: dermatology\nDate: tomorrow"),
          ("db", "3. Real free slots", "Shows up to 4 free slots\nPatient picks one, gives\nname and phone, says \"haan\""),
          ("bot", "4. Booked + reminded", "Booking number MB-xxxx\nSMS reminder before the visit\nDoctor sees it in the portal")]
 for i, (k, head, body) in enumerate(steps):
