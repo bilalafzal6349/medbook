@@ -48,7 +48,7 @@ d.label(770, 570, "same database", 13)
 d.label(1365, 570, "profile shared at booking", 13)
 # bottom row: staff + proposed
 by, bh = 600, 150
-card(450, by, 300, bh, "ext", "Doctor portal", "Sees own appointments\nOpens the patient profile\nMarks completed / no-show", hs=16, bs=13.5)
+card(450, by, 300, bh, "ext", "Doctor portal", "Doctor profile: qualifications,\nexperience, specialty, fee\nOpens the patient profile", hs=16, bs=13.5)
 card(790, by, 300, bh, "admin", "Admin dashboard", "Hospitals, doctors, hours\nAll bookings, by status\nSends reminders now", hs=16, bs=13.5)
 card(1170, by, 390, bh, "ext", "Doctor sees the profile", "AI summary + whole history on one screen\nOnly with the patient's consent\nPatient gets an SMS for each view", hs=16, bs=13.5)
 d.add("</g>")
