@@ -9,7 +9,7 @@ BW, BH, Y = 300, 170, 215
 xs = [190, 540, 890, 1240]
 steps = [("patient", "1. Readings come in", "BP machine, glucometer,\nsmartwatch (Bluetooth),\nphoto of the meter, or typed"),
          ("db", "2. Saved in the profile", "BP, sugar, pulse, weight\nwith time and context\n(fasting / after a meal)"),
-         ("llm", "3. AI reads the trend", "\"Aaj aap ki sugar kal se\nzyada hai\"; compares with\nguideline and doctor targets"),
+         ("llm", "3. AI reads the trend", "\"Your sugar is higher than\nyesterday\"; compares with\nguideline and doctor targets"),
          ("bot", "4. AI suggests for today", "How many minutes to walk\nWhat to eat and avoid\nWhich exercises suit you")]
 for i, (k, head, body) in enumerate(steps):
     f, s_, tc = STYLE[k]

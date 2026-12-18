@@ -7,9 +7,9 @@ d = D(W, H, "Booking an appointment: simple workflow",
       "Four steps from the patient's own words to a confirmed booking. Code checks every step; nothing is written without a yes.")
 BW, BH, Y = 300, 160, 200
 xs = [190, 540, 890, 1240]
-steps = [("patient", "1. Patient writes", "\"Mujhe kal skin specialist\nko dikhana hai\"\nText or voice, any script"),
+steps = [("patient", "1. Patient writes", "\"I need a skin specialist\ntomorrow\"\nText or voice, any language"),
          ("llm", "2. AI agent understands", "Intent: book\nDepartment: dermatology\nDate: tomorrow"),
-         ("db", "3. Real free slots", "Shows up to 4 free slots\nPatient picks one, gives\nname and phone, says \"haan\""),
+         ("db", "3. Real free slots", "Shows up to 4 free slots\nPatient picks one, gives\nname and phone, says yes"),
          ("bot", "4. Booked + reminded", "Booking number MB-xxxx\nSMS reminder before the visit\nDoctor sees it in the portal")]
 for i, (k, head, body) in enumerate(steps):
     f, s_, tc = STYLE[k]

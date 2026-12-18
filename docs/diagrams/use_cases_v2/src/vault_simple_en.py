@@ -9,7 +9,7 @@ BW, BH, Y = 300, 150, 230
 xs = [190, 540, 890, 1240]
 steps = [("patient", "1. Create account", "Enter phone number\nOne-time code (OTP) by SMS\nCorrect code = account ready"),
          ("patient", "2. AI builds the history", "Photo of a prescription or report\nAI reads illnesses, medicines,\nallergies; patient confirms"),
-         ("bot", "3. Book and share", "Book a doctor in the chat\nBot asks: \"Dr Ahmed ke saath\nhistory share karein?\""),
+         ("bot", "3. Book and share", "Book a doctor in the chat\nAgent asks: \"Share your\nhistory with Dr Ahmed?\""),
          ("db", "4. Doctor views", "AI summary + whole history\nin the doctor portal\nPatient gets an SMS each view")]
 for i, (k, head, body) in enumerate(steps):
     f, s_, tc = STYLE[k]
